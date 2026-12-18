@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import AuthContext, get_auth_context
+from app.core.database import get_db
+from app.models.campaign import Campaign
+from app.models.contact import Contact
+from app.models.draft import EmailApproval, EmailDraft
+from app.models.research import Company, CompanyEvidence
+from app.models.resume import CandidateProfileVersion
+from app.schemas.ai import DraftDecisionRequest, DraftUpdateRequest
+from app.services.agents.deterministic_validator import (
+    compute_email_content_hash,
+    count_words,
+    run_deterministic_email_checks,
+)
+from app.services.audit_service import record_audit_log
+from app.services.campaign_engine import serialize_campaign_config
+from app.services.draft_pipeline import generate_and_audit_draft_for_contact
+from app.services.gemini_service import GeminiNotConfiguredError, GeminiServiceError
+from app.services.sending_service import SendingGuardError, send_approved_draft
+from app.services.settings_service import get_active_writing_policy
+
+router = APIRouter(prefix="/drafts", tags=["drafts"])
+
+
+def _serialize_draft(db: Session, d: EmailDraft) -> dict:
+    comp = db.get(Company, d.company_id)
+    contact = db.get(Contact, d.contact_id)
+    return {
+        "id": d.id, "campaign_id": d.campaign_id, "company_id": d.company_id, "contact_id": d.contact_id,
+        "company_name": comp.name if comp else "", "company_website": comp.website if comp else "",
+        "contact_name": contact.full_name if contact else "", "contact_role": contact.role_title if contact else "",
+        "contact_email": contact.email if contact else None,
+        "contact_email_status": contact.email_verification_status if contact else "unknown",
+        "subject": d.subject, "body": d.body, "word_count": d.word_count, "suggested_cta": d.suggested_cta,
+        "personalization_evidence": d.personalization_evidence, "candidate_evidence_refs": d.candidate_evidence_refs,
+        "source_urls": d.source_urls, "audit_passed": d.audit_passed,
+        "accuracy_score": d.accuracy_score, "personalization_score": d.personalization_score,
+        "relevance_score": d.relevance_score, "style_score": d.style_score,
+        "audit_report": d.audit_report, "regeneration_count": d.regeneration_count,
+        "status": d.status, "created_at": d.created_at, "updated_at": d.updated_at,
+    }
+
+
+def _get_owned(db: Session, ws_id: str, draft_id: str) -> EmailDraft:
+    d = db.execute(select(EmailDraft).where(EmailDraft.id == draft_id, EmailDraft.workspace_id == ws_id, EmailDraft.deleted_at.is_(None))).scalar_one_or_none()
+    if not d:
+        raise HTTPException(status_code=404, detail="Email draft not found.")
+    return d
+
+
+@router.get("")
+def list_drafts(
+    campaign_id: str | None = Query(default=None),
+    status_filter: str | None = Query(default=None, alias="status"),
+    ctx: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    q = select(EmailDraft).where(EmailDraft.workspace_id == ctx.workspace.id, EmailDraft.deleted_at.is_(None))
+    if campaign_id:
+        q = q.where(EmailDraft.campaign_id == campaign_id)
+    if status_filter:
+        q = q.where(EmailDraft.status == status_filter)
+    return [_serialize_draft(db, d) for d in db.execute(q.order_by(EmailDraft.created_at.desc())).scalars().all()]
+
+
+@router.get("/{draft_id}")
+def get_draft(draft_id: str, ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    return _serialize_draft(db, _get_owned(db, ctx.workspace.id, draft_id))
+
+
+@router.patch("/{draft_id}")
+def edit_draft(draft_id: str, payload: DraftUpdateRequest, ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    d = _get_owned(db, ctx.workspace.id, draft_id)
+    if d.status == "SENT":
+        raise HTTPException(status_code=400, detail="Cannot edit an already sent email.")
+    d.subject, d.body = payload.subject.strip(), payload.body.strip()
+    d.word_count = count_words(d.body)
+    d.content_hash = compute_email_content_hash(d.subject, d.body)
+    existing_hashes = set(db.execute(select(EmailDraft.content_hash).where(EmailDraft.workspace_id == ctx.workspace.id, EmailDraft.id != d.id, EmailDraft.deleted_at.is_(None))).scalars().all())
+    ev_urls = set(db.execute(select(CompanyEvidence.source_url).where(CompanyEvidence.company_id == d.company_id, CompanyEvidence.verification_status == "verified")).scalars().all())
+    contact = db.get(Contact, d.contact_id)
+    det = run_deterministic_email_checks(
+        subject=d.subject, body=d.body, personalization_evidence=d.personalization_evidence or [],
+        candidate_experience_references=d.candidate_evidence_refs or [], verified_company_urls=ev_urls,
+        contact_email_status=contact.email_verification_status if contact else "unknown",
+        existing_content_hashes=existing_hashes, policy=get_active_writing_policy(db),
+    )
+    report = dict(d.audit_report or {})
+    report["deterministic"] = det
+    d.audit_report, d.audit_passed = report, det["passed"]
+    db.commit()
+    return _serialize_draft(db, d)
+
+
+@router.post("/{draft_id}/regenerate")
+def regenerate_draft(draft_id: str, ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    d = _get_owned(db, ctx.workspace.id, draft_id)
+    if d.status == "SENT":
+        raise HTTPException(status_code=400, detail="Cannot regenerate an already sent email.")
+    camp, comp, contact = db.get(Campaign, d.campaign_id), db.get(Company, d.company_id), db.get(Contact, d.contact_id)
+    pv = db.get(CandidateProfileVersion, d.candidate_profile_version_id) if d.candidate_profile_version_id else None
+    if not camp or not comp or not contact or not pv:
+        raise HTTPException(status_code=400, detail="Missing campaign, lead, or locked profile version.")
+    try:
+        updated = generate_and_audit_draft_for_contact(
+            db, campaign=camp, company=comp, contact=contact,
+            candidate_profile=pv.profile_data or {}, campaign_config=serialize_campaign_config(camp.config), existing_draft=d,
+        )
+        db.commit()
+        return _serialize_draft(db, updated)
+    except GeminiNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except GeminiServiceError as exc:
+        db.commit()
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@router.post("/{draft_id}/approve")
+def approve_draft(draft_id: str, payload: DraftDecisionRequest | None = None, ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    d = _get_owned(db, ctx.workspace.id, draft_id)
+    if d.status == "SENT":
+        raise HTTPException(status_code=400, detail="Email was already sent.")
+    d.status = "APPROVED"
+    db.add(EmailApproval(workspace_id=ctx.workspace.id, email_draft_id=d.id, approved_by_user_id=ctx.user.id, decision="approved", notes=payload.notes if payload else None))
+    record_audit_log(db, action="draft.approved", resource_type="email_draft", resource_id=d.id, workspace_id=ctx.workspace.id, actor_user_id=ctx.user.id)
+    db.commit()
+    return _serialize_draft(db, d)
+
+
+@router.post("/{draft_id}/reject")
+def reject_draft(draft_id: str, payload: DraftDecisionRequest | None = None, ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    d = _get_owned(db, ctx.workspace.id, draft_id)
+    if d.status == "SENT":
+        raise HTTPException(status_code=400, detail="Cannot reject an already sent email.")
+    d.status = "REJECTED"
+    db.add(EmailApproval(workspace_id=ctx.workspace.id, email_draft_id=d.id, approved_by_user_id=ctx.user.id, decision="rejected", notes=payload.notes if payload else None))
+    db.commit()
+    return _serialize_draft(db, d)
+
+
+@router.post("/{draft_id}/send")
+def send_draft(draft_id: str, ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    d = _get_owned(db, ctx.workspace.id, draft_id)
+    try:
+        sent = send_approved_draft(db, draft=d, actor_user=ctx.user)
+        db.commit()
+        return {"status": "sent", "sent_email_id": sent.id, "provider_message_id": sent.provider_message_id, "provider_thread_id": sent.provider_thread_id, "recipient_email": sent.recipient_email}
+    except SendingGuardError as exc:
+        db.commit()
+        raise HTTPException(status_code=400, detail=str(exc))

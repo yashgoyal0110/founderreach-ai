@@ -1,0 +1,81 @@
+{
+  "description": "Synthetic multi-domain evaluation dataset for resume-agnostic outreach QA",
+  "candidates": [
+    {
+      "id": "cand_genai_intern",
+      "profile": {
+        "name": "Aarav Synthetic",
+        "email": "aarav@synthetic.edu",
+        "location": "Bengaluru, India",
+        "skills": ["Python", "FastAPI", "PyTorch", "PostgreSQL", "Docker", "RAG"],
+        "explicit_skills": ["Python", "FastAPI", "PyTorch", "PostgreSQL", "Docker"],
+        "experience": [
+          {
+            "company": "DataPulse Synthetic",
+            "role": "Backend Engineering Intern",
+            "technologies": ["Python", "FastAPI", "PostgreSQL"],
+            "demonstrated_achievements": ["Reduced API latency by 38% across 50k daily requests"]
+          }
+        ],
+        "projects": [
+          {
+            "name": "DocRAG",
+            "technologies": ["Python", "PyTorch", "Qdrant"],
+            "results": ["Evaluated 1,200 QA pairs with 0.89 recall@5"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "cand_robotics_cv",
+      "profile": {
+        "name": "Elena Synthetic",
+        "email": "elena@synthetic.org",
+        "location": "Boston, MA",
+        "skills": ["C++", "ROS2", "Python", "OpenCV", "CUDA", "Motion Planning"],
+        "explicit_skills": ["C++", "ROS2", "Python", "OpenCV", "CUDA"],
+        "experience": [
+          {
+            "company": "AutoLab Synthetic",
+            "role": "Robotics Research Assistant",
+            "technologies": ["C++", "ROS2", "CUDA"],
+            "demonstrated_achievements": ["Built 30Hz 6-DoF grasp pose estimator on Jetson Orin"]
+          }
+        ],
+        "projects": [
+          {
+            "name": "BinPickSim",
+            "technologies": ["ROS2", "MuJoCo", "Python"],
+            "results": ["Achieved 91% grasp success in clutter benchmark"]
+          }
+        ]
+      }
+    }
+  ],
+  "companies": [
+    {
+      "id": "comp_genai_1",
+      "name": "SynthRetrieve",
+      "website": "https://synthretrieve.example.com",
+      "verified_evidence": [
+        {
+          "source_url": "https://synthretrieve.example.com/engineering",
+          "extracted_claim": "Builds hybrid retrieval infrastructure for legal teams using Python and PostgreSQL.",
+          "verification_status": "verified"
+        }
+      ]
+    },
+    {
+      "id": "comp_robotics_1",
+      "name": "DexterArm",
+      "website": "https://dexterarm.example.com",
+      "verified_evidence": [
+        {
+          "source_url": "https://dexterarm.example.com/tech",
+          "extracted_claim": "Deploys vision-guided robotic arms in fulfillment centers running ROS2 and C++.",
+          "verification_status": "verified"
+        }
+      ]
+    }
+  ]
+}
