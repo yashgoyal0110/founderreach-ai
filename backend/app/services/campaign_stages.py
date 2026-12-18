@@ -119,6 +119,8 @@ def run_draft_and_audit_stages(
         contacts = db.execute(select(Contact).where(Contact.company_id == comp.id, Contact.deleted_at.is_(None))).scalars().all()
         if not contacts:
             continue
+        email_rank = {"verified": 0, "unverified": 1, "unknown": 2, "missing": 3}
+        contacts.sort(key=lambda c: (email_rank.get(c.email_verification_status, 3), 0 if c.email else 1))
         primary = contacts[0]
         if db.execute(select(EmailDraft.id).where(EmailDraft.campaign_id == campaign.id, EmailDraft.contact_id == primary.id, EmailDraft.deleted_at.is_(None))).first():
             continue

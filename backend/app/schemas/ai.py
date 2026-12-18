@@ -67,10 +67,19 @@ class CandidateMatchOutputSchema(BaseModel):
 
 class GeneratedEmailSchema(BaseModel):
     subject: str
-    body: str
+    salutation: str = ""
+    body_paragraphs: list[str] = Field(default_factory=list)
+    closing: str = ""
+    signature: str = ""
+    body: str = ""
     personalization_evidence: list[EvidenceItemSchema] = Field(default_factory=list)
     candidate_experience_references: list[str] = Field(default_factory=list)
     suggested_cta: str = ""
+
+
+class ContactEmailUpdateRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    email_verification_status: str = Field(default="verified", pattern="^(verified|unverified)$")
 
 
 class EmailAuditOutputSchema(BaseModel):

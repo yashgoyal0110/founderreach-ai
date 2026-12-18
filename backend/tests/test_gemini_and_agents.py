@@ -87,7 +87,9 @@ def test_contact_verification_and_ssrf_guard(db_session):
         DecisionMakerSchema(full_name="Sam", role_title="CTO", email="guess@alpha.example.com", email_verification_status="verified", identity_verification_status="verified", evidence=[]),
         DecisionMakerSchema(full_name="Dana", role_title="VP Eng", email="", email_verification_status="unknown", identity_verification_status="verified", evidence=[EvidenceItemSchema(source_url="https://alpha.example.com/team", extracted_claim="VP Eng")]),
     ])
-    with patch("app.services.agents.contact_agent.gemini_service.generate_structured", return_value=(raw_c, [])):
+    with patch("app.services.agents.contact_agent.scrape_public_emails_from_site", return_value=[]), \
+         patch("app.services.agents.contact_agent.enrich_contact_email", return_value={"email": "", "status": "missing", "source_url": "", "source_title": "", "claim": ""}), \
+         patch("app.services.agents.contact_agent.gemini_service.generate_structured", return_value=(raw_c, [])):
         out, _ = identify_decision_makers(db_session, company_name="Alpha", company_website="https://alpha.example.com", company_research_summary="Robotics", target_contacts=["CTO"], workspace_id="w1", user_id="u1", campaign_id="c1")
     assert out.contacts[0].email_verification_status == "unverified"
     assert out.contacts[1].email_verification_status == "missing"

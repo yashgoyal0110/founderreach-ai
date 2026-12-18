@@ -27,6 +27,8 @@ export default function CampaignDetailPage() {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [jobs, setJobs] = useState<JobLog[]>([]);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [enriching, setEnriching] = useState(false);
 
   const load = async () => {
     try {
@@ -80,6 +82,7 @@ export default function CampaignDetailPage() {
       </div>
 
       {error && <AlertBanner tone="red" title="Error" message={error} />}
+      {notice && <AlertBanner tone="green" title="Completed" message={notice} />}
       {campaign.error_message && <AlertBanner tone="red" title="Execution Error" message={campaign.error_message} />}
 
       <Card>
@@ -96,6 +99,25 @@ export default function CampaignDetailPage() {
           <div className="flex flex-wrap gap-3 pt-2">
             <Link href={`/leads?campaign_id=${campaign.id}`}><Button variant="outline" size="sm">View Discovered Leads ({campaign.stats.companies})</Button></Link>
             <Link href={`/review?campaign_id=${campaign.id}`}><Button size="sm">Review Email Drafts ({campaign.stats.drafts})</Button></Link>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={enriching}
+              onClick={async () => {
+                setEnriching(true); setError(""); setNotice("");
+                try {
+                  const res = await apiRequest<{ emails_found: number; drafts_reformatted: number }>(`/campaigns/${campaign.id}/enrich-and-format`, { method: "POST" });
+                  setNotice(`Found ${res.emails_found} contact email(s) and formatted ${res.drafts_reformatted} draft(s).`);
+                  await load();
+                } catch (e: unknown) {
+                  setError((e as { detail?: string })?.detail || "Enrichment failed");
+                } finally {
+                  setEnriching(false);
+                }
+              }}
+            >
+              {enriching ? "Finding Emails & Formatting..." : "Find Missing Emails & Format Drafts"}
+            </Button>
           </div>
         </CardContent>
       </Card>

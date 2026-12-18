@@ -81,7 +81,20 @@ export default function LeadsPage() {
               </table>
             </CardContent>
           </Card>
-          {detail && <LeadDetailCard detail={detail} />}
+          {detail && (
+            <LeadDetailCard
+              detail={detail}
+              onUpdated={() => {
+                if (detail.company.id) {
+                  apiRequest<LeadDetail>(`/leads/${detail.company.id}`).then(setDetail);
+                }
+                const params = new URLSearchParams();
+                if (search.trim()) params.set("search", search.trim());
+                if (minScore) params.set("min_fit_score", minScore);
+                apiRequest<LeadSummary[]>(`/leads?${params.toString()}`).then(setLeads);
+              }}
+            />
+          )}
         </div>
       )}
     </div>

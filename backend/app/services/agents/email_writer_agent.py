@@ -4,6 +4,7 @@ import json
 from sqlalchemy.orm import Session
 
 from app.schemas.ai import GeneratedEmailSchema
+from app.services.agents.email_formatter import assemble_formatted_email
 from app.services.gemini_service import gemini_service
 from app.services.settings_service import get_active_writing_policy
 
@@ -39,7 +40,15 @@ def generate_personalized_email(
         "- Ground the opening in ONE verified company detail from verified_evidence and cite its source_url in personalization_evidence.\n"
         "- Ground candidate references strictly in CandidateProfile experience, projects, or explicit skills, listing them in candidate_experience_references.\n"
         "- Never invent familiarity, company announcements, or candidate achievements.\n"
-        "- End with one simple, respectful call to action and sign off with the candidate's real name from CandidateProfile."
+        "- End with one simple, respectful call to action and sign off with the candidate's real name from CandidateProfile.\n"
+        "REQUIRED EMAIL STRUCTURE & FORMATTING:\n"
+        "- Populate salutation as a clean greeting line (e.g. 'Hi Maya,').\n"
+        "- Populate body_paragraphs as a list of 2 to 3 concise, natural paragraphs:\n"
+        "  Paragraph 1: Personalized opening grounded in ONE verified company detail.\n"
+        "  Paragraph 2: Specific connection to candidate experience/projects and how they can contribute.\n"
+        "  Paragraph 3: Short, respectful call to action.\n"
+        "- Populate closing (e.g. 'Best,') and signature (candidate's full name from CandidateProfile).\n"
+        "- Also populate body with those sections separated by blank lines (\\n\\n) and a newline between closing and signature."
     )
 
     feedback_block = ""
@@ -71,5 +80,14 @@ def generate_personalized_email(
         user_id=user_id,
         campaign_id=campaign_id,
         temperature=0.35,
+    )
+    result.body = assemble_formatted_email(
+        salutation=result.salutation,
+        body_paragraphs=result.body_paragraphs,
+        closing=result.closing,
+        signature=result.signature,
+        fallback_body=result.body,
+        recipient_name=str(decision_maker.get("full_name", "")),
+        candidate_name=str(candidate_profile.get("name", "")),
     )
     return result

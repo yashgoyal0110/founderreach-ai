@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from app.core.security import sha256_hex
+from app.services.agents.email_formatter import validate_email_layout
 
 EM_DASH_PATTERN = re.compile(r"(\u2014|\u2013|--)")
 
@@ -38,6 +39,8 @@ def run_deterministic_email_checks(
         violations.append("Missing email subject.")
     if not body.strip():
         violations.append("Missing email body.")
+    else:
+        violations.extend(validate_email_layout(body))
 
     if policy.get("disallow_em_dash", True) and EM_DASH_PATTERN.search(full_text):
         violations.append("Contains forbidden em dash or double hyphen punctuation.")

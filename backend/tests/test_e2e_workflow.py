@@ -59,6 +59,7 @@ def _run_user_flow(client, db, *, email: str, name: str, company: str, domain: s
         return agent_outputs[agent_name]
 
     with patch("app.services.gemini_service.gemini_service.generate_structured", side_effect=dispatch), \
+         patch("app.services.agents.contact_agent.scrape_public_emails_from_site", return_value=[]), \
          patch("app.services.agents.research_agent.fetch_public_webpage_text", return_value={"url": src, "title": company, "text": "Cloud systems", "error": ""}):
         assert execute_campaign_pipeline(db, cid)["status"] == "AWAITING_APPROVAL"
 

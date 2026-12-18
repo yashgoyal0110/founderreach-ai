@@ -17,6 +17,7 @@ from app.services.agents.deterministic_validator import (
     count_words,
     run_deterministic_email_checks,
 )
+from app.services.agents.email_formatter import normalize_email_layout
 from app.services.audit_service import record_audit_log
 from app.services.campaign_engine import serialize_campaign_config
 from app.services.draft_pipeline import generate_and_audit_draft_for_contact
@@ -153,3 +154,22 @@ def send_draft(draft_id: str, ctx: AuthContext = Depends(get_auth_context), db: 
     except SendingGuardError as exc:
         db.commit()
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/{draft_id}/reformat")
+def reformat_draft(draft_id: str, ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    d = _get_owned(db, ctx.workspace.id, draft_id)
+    if d.status == "SENT":
+        raise HTTPException(status_code=400, detail="Cannot reformat an already sent email.")
+    contact = db.get(Contact, d.contact_id)
+    pv = db.get(CandidateProfileVersion, d.candidate_profile_version_id) if d.candidate_profile_version_id else None
+    cand_name = (pv.profile_data or {}).get("name", "") if pv else ctx.user.full_name
+    d.body = normalize_email_layout(
+        d.body,
+        recipient_name=contact.full_name if contact else "",
+        candidate_name=cand_name,
+    )
+    d.word_count = count_words(d.body)
+    d.content_hash = compute_email_content_hash(d.subject, d.body)
+    db.commit()
+    return _serialize_draft(db, d)

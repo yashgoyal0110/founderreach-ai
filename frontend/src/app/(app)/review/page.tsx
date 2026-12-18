@@ -82,12 +82,19 @@ export default function EmailReviewPage() {
 
           {selected && (
             <DraftDetailPane
+              key={selected.id}
               draft={selected} subject={subject} setSubject={setSubject} body={body} setBody={setBody} busy={busy}
               onSave={() => runAction(() => apiRequest(`/drafts/${selected.id}`, { method: "PATCH", body: JSON.stringify({ subject, body }) }), "Draft updated and re-validated.")}
+              onReformat={() => runAction(() => apiRequest(`/drafts/${selected.id}/reformat`, { method: "POST" }), "Draft formatted with salutation, body paragraphs, and closing.")}
               onRegenerate={() => runAction(() => apiRequest(`/drafts/${selected.id}/regenerate`, { method: "POST" }), "Draft regenerated and audited.")}
               onApprove={() => runAction(() => apiRequest(`/drafts/${selected.id}/approve`, { method: "POST", body: JSON.stringify({}) }), "Draft approved. Ready to send.")}
               onReject={() => runAction(() => apiRequest(`/drafts/${selected.id}/reject`, { method: "POST", body: JSON.stringify({}) }), "Draft rejected.")}
               onSend={() => runAction(() => apiRequest(`/drafts/${selected.id}/send`, { method: "POST" }), "Email sent through connected account and recorded.")}
+              onUpdateContactEmail={(email) => runAction(() => apiRequest(`/leads/contacts/${selected.contact_id}`, { method: "PATCH", body: JSON.stringify({ email, email_verification_status: "verified" }) }), "Recipient email updated.")}
+              onEnrichContactEmail={() => runAction(async () => {
+                const res = await apiRequest<{ email: string | null; email_verification_status: string; detail: string }>(`/leads/contacts/${selected.contact_id}/enrich-email`, { method: "POST" });
+                if (!res.email) throw new ApiError(404, "No public email or MX-valid address found for this contact.");
+              }, "Contact email lookup completed.")}
             />
           )}
         </div>

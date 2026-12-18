@@ -9,7 +9,7 @@ from app.api.deps import AuthContext, get_auth_context
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.campaign import Campaign, CampaignConfigModel
-from app.models.contact import Contact
+from app.models.contact import Contact, ContactEvidence
 from app.models.delivery import EmailReply, SentEmail
 from app.models.draft import EmailDraft
 from app.models.email_integration import EmailIntegration
@@ -21,7 +21,10 @@ from app.schemas.campaign import (
     CampaignResponse, CampaignUpdateRequest, InterpretCampaignRequest, InterpretCampaignResponse,
 )
 from app.services.agents.campaign_interpreter import interpret_campaign_prompt
+from app.services.agents.deterministic_validator import compute_email_content_hash, count_words
+from app.services.agents.email_formatter import normalize_email_layout
 from app.services.audit_service import record_audit_log
+from app.services.email_enrichment import enrich_contact_email, scrape_public_emails_from_site
 from app.services.gemini_service import GeminiNotConfiguredError, GeminiServiceError
 from app.workers.tasks import run_campaign_pipeline_task
 
@@ -225,3 +228,58 @@ def list_campaign_jobs(campaign_id: str, ctx: AuthContext = Depends(get_auth_con
             logs=j.logs or [], error_message=j.error_message, started_at=j.started_at, finished_at=j.finished_at, created_at=j.created_at,
         ) for j in rows
     ]
+
+
+@router.post("/{campaign_id}/enrich-and-format")
+def enrich_campaign_contacts_and_reformat_drafts(
+    campaign_id: str,
+    ctx: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    c = db.execute(select(Campaign).where(Campaign.id == campaign_id, Campaign.workspace_id == ctx.workspace.id, Campaign.deleted_at.is_(None))).scalar_one_or_none()
+    if not c:
+        raise HTTPException(status_code=404, detail="Campaign not found.")
+
+    companies = db.execute(select(Company).where(Company.campaign_id == c.id, Company.workspace_id == ctx.workspace.id, Company.deleted_at.is_(None))).scalars().all()
+    emails_found = 0
+    for comp in companies:
+        contacts = db.execute(select(Contact).where(Contact.company_id == comp.id, Contact.workspace_id == ctx.workspace.id, Contact.deleted_at.is_(None))).scalars().all()
+        missing = [ct for ct in contacts if not ct.email]
+        if not missing:
+            continue
+        site_emails = scrape_public_emails_from_site(comp.website)
+        for ct in missing:
+            res = enrich_contact_email(
+                db, full_name=ct.full_name, role_title=ct.role_title,
+                company_name=comp.name, company_website=comp.website,
+                site_emails=site_emails, workspace_id=ctx.workspace.id,
+                user_id=ctx.user.id, campaign_id=c.id,
+            )
+            if res["email"]:
+                ct.email = res["email"]
+                ct.email_verification_status = res["status"]
+                if res["source_url"]:
+                    db.add(ContactEvidence(
+                        workspace_id=ctx.workspace.id, contact_id=ct.id,
+                        source_url=res["source_url"][:1024], source_title=res["source_title"][:500],
+                        extracted_claim=res["claim"], verification_status=res["status"],
+                    ))
+                emails_found += 1
+        db.commit()
+
+    pv = db.get(CandidateProfileVersion, c.candidate_profile_version_id) if c.candidate_profile_version_id else None
+    cand_name = (pv.profile_data or {}).get("name", "") if pv else ctx.user.full_name
+    drafts = db.execute(select(EmailDraft).where(EmailDraft.campaign_id == c.id, EmailDraft.workspace_id == ctx.workspace.id, EmailDraft.deleted_at.is_(None))).scalars().all()
+    reformatted = 0
+    for d in drafts:
+        if d.status == "SENT":
+            continue
+        ct = db.get(Contact, d.contact_id)
+        new_body = normalize_email_layout(d.body, recipient_name=ct.full_name if ct else "", candidate_name=cand_name)
+        if new_body != d.body:
+            d.body = new_body
+            d.word_count = count_words(new_body)
+            d.content_hash = compute_email_content_hash(d.subject, new_body)
+            reformatted += 1
+    db.commit()
+    return {"emails_found": emails_found, "drafts_reformatted": reformatted}
