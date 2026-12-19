@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import LandingPage from "@/app/page";
 import { DraftDetailPane } from "@/components/review/DraftDetailPane";
 import { ResumeProfileEditor } from "@/components/resumes/ResumeProfileEditor";
+import { TagInput } from "@/components/ui/TagInput";
 import type { CandidateProfile, EmailDraftItem } from "@/lib/types";
 
 vi.mock("next/link", () => ({
@@ -20,45 +21,37 @@ describe("FounderReach AI Frontend Core Flows", () => {
     expect(screen.getByRole("link", { name: /Sign in to Workspace/i })).toHaveAttribute("href", "/login");
   });
 
-  it("enforces explicit approval before enabling Send on Email Review", () => {
-    const onApprove = vi.fn();
-    const onSend = vi.fn();
+  it("provides unified Approve & Send and single-row Edit/Save Draft actions on Email Review", () => {
+    const onApproveAndSend = vi.fn();
+    const onSave = vi.fn();
     const draft: EmailDraftItem = {
       id: "d1", campaign_id: "c1", company_id: "co1", contact_id: "ct1",
       company_name: "SynthAI", company_website: "https://synthai.example.com",
       contact_name: "Maya CTO", contact_role: "CTO", contact_email: "maya@synthai.example.com",
-      contact_email_status: "verified", subject: "Backend internship", body: "Concise natural outreach body.",
+      contact_email_status: "verified", subject: "Backend internship", body: "Hi Maya,\n\nConcise body.\n\nBest,\nAlex",
       word_count: 85, suggested_cta: "10 min chat",
       personalization_evidence: [{ source_url: "https://synthai.example.com/blog", extracted_claim: "Low latency indexing" }],
-      candidate_evidence_refs: ["FastAPI ingestion service"], source_urls: ["https://synthai.example.com/blog"],
+      candidate_evidence_refs: ["Built FastAPI ingestion service cutting latency by 42%."], source_urls: ["https://synthai.example.com/blog"],
       audit_passed: true, accuracy_score: 92, personalization_score: 88, relevance_score: 90, style_score: 91,
       audit_report: { deterministic: { passed: true, violations: [], warnings: [], word_count: 85 } },
       regeneration_count: 0, status: "AWAITING_APPROVAL", created_at: "", updated_at: "",
     };
 
-    const { rerender } = render(
+    render(
       <DraftDetailPane
         draft={draft} subject={draft.subject} setSubject={() => {}} body={draft.body} setBody={() => {}}
-        busy={false} onSave={() => {}} onRegenerate={() => {}} onApprove={onApprove} onReject={() => {}} onSend={onSend}
+        busy={false} onSave={onSave} onReformat={() => {}} onRegenerate={() => {}} onApproveAndSend={onApproveAndSend} onReject={() => {}}
       />
     );
 
-    // Send button MUST be disabled until status === APPROVED
-    expect(screen.getByRole("button", { name: /^Send Approved Email$/i })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: /^Approve$/i }));
-    expect(onApprove).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /^Edit$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Save Draft$/i })).toBeInTheDocument();
+    expect(screen.getByText(/Built FastAPI ingestion service/i)).toBeInTheDocument();
 
-    // Once approved, Send becomes enabled
-    rerender(
-      <DraftDetailPane
-        draft={{ ...draft, status: "APPROVED" }} subject={draft.subject} setSubject={() => {}} body={draft.body} setBody={() => {}}
-        busy={false} onSave={() => {}} onRegenerate={() => {}} onApprove={onApprove} onReject={() => {}} onSend={onSend}
-      />
-    );
-    const sendBtn = screen.getByRole("button", { name: /Send Approved Email/i });
-    expect(sendBtn).not.toBeDisabled();
-    fireEvent.click(sendBtn);
-    expect(onSend).toHaveBeenCalledTimes(1);
+    const approveSendBtn = screen.getByRole("button", { name: /^Approve & Send$/i });
+    expect(approveSendBtn).not.toBeDisabled();
+    fireEvent.click(approveSendBtn);
+    expect(onApproveAndSend).toHaveBeenCalledTimes(1);
   });
 
   it("allows editing extracted candidate profile fields and saving corrections", () => {
@@ -80,5 +73,15 @@ describe("FounderReach AI Frontend Core Flows", () => {
     expect(screen.getByText("FastAPI")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Save Corrections/i }));
     expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports adding and removing geography tags via TagInput", () => {
+    const onChange = vi.fn();
+    render(<TagInput values={["India"]} onChange={onChange} suggestions={["United States", "Remote"]} />);
+    expect(screen.getByText("India")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /United States/i }));
+    expect(onChange).toHaveBeenCalledWith(["India", "United States"]);
+    fireEvent.click(screen.getByRole("button", { name: /Remove India/i }));
+    expect(onChange).toHaveBeenCalledWith([]);
   });
 });

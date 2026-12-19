@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { AlignLeft, Check, Edit3, ExternalLink, Eye, RefreshCw, Search, Send, X } from "lucide-react";
+import { AlignLeft, Edit3, Eye, RefreshCw, Save, Search, Send, X } from "lucide-react";
 import type { EmailDraftItem } from "@/lib/types";
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, StatusBadge, Textarea } from "@/components/ui/primitives";
+import { Button, Card, CardContent, CardHeader, CardTitle, Input, StatusBadge, Textarea } from "@/components/ui/primitives";
+import { DraftEvidencePanel } from "@/components/review/DraftEvidencePanel";
 
 export function DraftDetailPane({
   draft,
   subject, setSubject, body, setBody,
-  busy, onSave, onReformat, onRegenerate, onApprove, onReject, onSend,
+  busy, onSave, onReformat, onRegenerate, onApproveAndSend, onReject,
   onUpdateContactEmail, onEnrichContactEmail,
 }: {
   draft: EmailDraftItem;
@@ -16,7 +17,7 @@ export function DraftDetailPane({
   body: string; setBody: (s: string) => void;
   busy: boolean;
   onSave: () => void; onReformat?: () => void; onRegenerate: () => void;
-  onApprove: () => void; onReject: () => void; onSend: () => void;
+  onApproveAndSend: () => void; onReject: () => void;
   onUpdateContactEmail?: (email: string) => void;
   onEnrichContactEmail?: () => void;
 }) {
@@ -24,39 +25,35 @@ export function DraftDetailPane({
   const [emailInput, setEmailInput] = useState(draft.contact_email || "");
   const [editingEmail, setEditingEmail] = useState(false);
   const det = draft.audit_report?.deterministic;
+  const isSent = draft.status === "SENT";
   return (
     <Card className="lg:col-span-2">
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
-        <div className="space-y-1">
-          <CardTitle>{draft.company_name} · {draft.contact_name} ({draft.contact_role})</CardTitle>
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 border-b border-border/70 pb-4">
+        <div className="space-y-1.5">
+          <CardTitle className="text-base">{draft.company_name} · {draft.contact_name} <span className="font-normal text-muted-foreground">({draft.contact_role})</span></CardTitle>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span>To: <strong className="text-foreground">{draft.contact_email || "Missing recipient email"}</strong></span>
+            <span>To: <strong className="font-medium text-foreground">{draft.contact_email || "Missing email"}</strong></span>
             <StatusBadge status={draft.contact_email_status} />
-            <span>· Words: {draft.word_count} · Retries: {draft.regeneration_count}</span>
-            {onEnrichContactEmail && draft.status !== "SENT" && (
-              <button onClick={onEnrichContactEmail} disabled={busy} className="inline-flex items-center gap-1 text-primary hover:underline">
+            <span>· {draft.word_count} words</span>
+            {onEnrichContactEmail && !isSent && (
+              <button onClick={onEnrichContactEmail} disabled={busy} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
                 <Search className="h-3 w-3" /> Find Email
               </button>
             )}
-            {onUpdateContactEmail && draft.status !== "SENT" && (
-              <button onClick={() => { setEmailInput(draft.contact_email || ""); setEditingEmail(!editingEmail); }} className="inline-flex items-center gap-1 text-primary hover:underline">
+            {onUpdateContactEmail && !isSent && (
+              <button onClick={() => { setEmailInput(draft.contact_email || ""); setEditingEmail(!editingEmail); }} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
                 <Edit3 className="h-3 w-3" /> Edit Email
               </button>
             )}
           </div>
           {editingEmail && onUpdateContactEmail && (
             <div className="flex items-center gap-2 pt-1">
-              <Input type="email" value={emailInput} onChange={(e) => setEmailInput(e.target.value)} placeholder="founder@company.com" className="h-7 max-w-xs text-xs" />
+              <Input type="email" value={emailInput} onChange={(e) => setEmailInput(e.target.value)} placeholder="founder@company.com" className="h-8 max-w-xs text-xs" />
               <Button size="sm" variant="outline" onClick={() => { onUpdateContactEmail(emailInput); setEditingEmail(false); }} disabled={busy || !emailInput.includes("@")}>Save</Button>
             </div>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => setViewMode(viewMode === "preview" ? "edit" : "preview")}>
-            {viewMode === "preview" ? <><Edit3 className="h-3.5 w-3.5" /> Edit</> : <><Eye className="h-3.5 w-3.5" /> Preview</>}
-          </Button>
-          <StatusBadge status={draft.status} />
-        </div>
+        <StatusBadge status={draft.status} />
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
@@ -103,31 +100,30 @@ export function DraftDetailPane({
           </>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onSave} disabled={busy || draft.status === "SENT"}>Save Edit</Button>
-          {onReformat && <Button variant="outline" size="sm" onClick={onReformat} disabled={busy || draft.status === "SENT"}><AlignLeft className="h-3.5 w-3.5" /> Auto-Format</Button>}
-          <Button variant="outline" size="sm" onClick={onRegenerate} disabled={busy || draft.status === "SENT"}><RefreshCw className="h-3.5 w-3.5" /> Regenerate</Button>
-          <Button variant="secondary" size="sm" onClick={onApprove} disabled={busy || draft.status === "SENT"}><Check className="h-3.5 w-3.5" /> Approve</Button>
-          <Button variant="ghost" size="sm" onClick={onReject} disabled={busy || draft.status === "SENT"}><X className="h-3.5 w-3.5 text-red-500" /> Reject</Button>
-          <Button size="sm" onClick={onSend} disabled={busy || draft.status !== "APPROVED"}><Send className="h-3.5 w-3.5" /> Send Approved Email</Button>
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/70">
+          <Button variant="outline" size="sm" onClick={() => setViewMode(viewMode === "preview" ? "edit" : "preview")} disabled={isSent}>
+            {viewMode === "preview" ? <><Edit3 className="h-3.5 w-3.5" /> Edit</> : <><Eye className="h-3.5 w-3.5" /> Preview</>}
+          </Button>
+          <Button variant="outline" size="sm" onClick={onSave} disabled={busy || isSent}>
+            <Save className="h-3.5 w-3.5" /> Save Draft
+          </Button>
+          {onReformat && (
+            <Button variant="outline" size="sm" onClick={onReformat} disabled={busy || isSent}>
+              <AlignLeft className="h-3.5 w-3.5" /> Auto-Format
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={onRegenerate} disabled={busy || isSent}>
+            <RefreshCw className="h-3.5 w-3.5" /> Regenerate
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onReject} disabled={busy || isSent} className="text-rose-600 hover:text-rose-700 hover:bg-rose-500/10">
+            <X className="h-3.5 w-3.5" /> Reject
+          </Button>
+          <Button size="sm" onClick={onApproveAndSend} disabled={busy || isSent || !draft.contact_email} className="ml-auto">
+            <Send className="h-3.5 w-3.5" /> {isSent ? "Sent" : "Approve & Send"}
+          </Button>
         </div>
 
-        <div className="grid gap-3 pt-2 sm:grid-cols-2 text-xs">
-          <div className="rounded-md border border-border p-3 space-y-1.5">
-            <p className="font-semibold">Verified Source Links</p>
-            {draft.source_urls.length === 0 ? <p className="text-muted-foreground">None linked</p> : draft.source_urls.map((u) => (
-              <a key={u} href={u} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-primary underline truncate">
-                <ExternalLink className="h-3 w-3 shrink-0" />{u}
-              </a>
-            ))}
-          </div>
-          <div className="rounded-md border border-border p-3 space-y-1.5">
-            <p className="font-semibold">Candidate Resume Evidence</p>
-            {draft.candidate_evidence_refs.length === 0 ? <p className="text-muted-foreground">None linked</p> : (
-              <div className="flex flex-wrap gap-1">{draft.candidate_evidence_refs.map((r, i) => <Badge key={i} tone="blue">{r}</Badge>)}</div>
-            )}
-          </div>
-        </div>
+        <DraftEvidencePanel sourceUrls={draft.source_urls} candidateRefs={draft.candidate_evidence_refs} />
       </CardContent>
     </Card>
   );

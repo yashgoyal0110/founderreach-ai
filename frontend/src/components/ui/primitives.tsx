@@ -13,21 +13,21 @@ export function Button({
   size?: "sm" | "md" | "lg";
 }) {
   const variants = {
-    primary: "bg-primary text-primary-foreground hover:opacity-90 shadow-sm",
+    primary: "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm",
     secondary: "bg-muted text-foreground hover:bg-muted/80",
-    outline: "border border-border bg-background hover:bg-muted text-foreground",
-    ghost: "hover:bg-muted text-foreground",
+    outline: "border border-border bg-card hover:bg-muted/70 text-foreground",
+    ghost: "hover:bg-muted/70 text-muted-foreground hover:text-foreground",
     danger: "bg-red-600 text-white hover:bg-red-700 shadow-sm",
   };
   const sizes = {
     sm: "h-8 px-3 text-xs",
     md: "h-9 px-4 text-sm",
-    lg: "h-11 px-6 text-sm",
+    lg: "h-10 px-5 text-sm",
   };
   return (
     <button
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none",
+        "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-all disabled:opacity-50 disabled:pointer-events-none",
         variants[variant],
         sizes[size],
         className
@@ -38,7 +38,7 @@ export function Button({
 }
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-lg border border-border bg-card text-card-foreground shadow-sm", className)} {...props} />;
+  return <div className={cn("rounded-xl border border-border bg-card text-card-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04)]", className)} {...props} />;
 }
 
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
@@ -46,11 +46,11 @@ export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDiv
 }
 
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn("text-base font-semibold tracking-tight", className)} {...props} />;
+  return <h3 className={cn("text-sm font-semibold tracking-tight", className)} {...props} />;
 }
 
 export function CardDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn("text-sm text-muted-foreground", className)} {...props} />;
+  return <p className={cn("text-xs text-muted-foreground leading-relaxed", className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
@@ -62,7 +62,7 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
     <input
       ref={ref}
       className={cn(
-        "flex h-9 w-full rounded-md border border-border bg-background px-3 py-1 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50",
+        "flex h-9 w-full rounded-lg border border-border bg-background px-3 py-1 text-sm placeholder:text-muted-foreground transition-shadow focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-50",
         className
       )}
       {...props}
@@ -76,7 +76,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
     <textarea
       ref={ref}
       className={cn(
-        "flex min-h-[88px] w-full rounded-md border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50",
+        "flex min-h-[88px] w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground transition-shadow focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-50",
         className
       )}
       {...props}
@@ -96,13 +96,13 @@ export function Badge({
 }) {
   const tones = {
     neutral: "bg-muted text-muted-foreground border-border",
-    blue: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
-    green: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
-    amber: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
-    red: "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20",
+    blue: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border-indigo-500/20",
+    green: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20",
+    amber: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20",
+    red: "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20",
   };
   return (
-    <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium", tones[tone], className)}>
+    <span className={cn("inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium", tones[tone], className)}>
       {children}
     </span>
   );
@@ -133,9 +133,9 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border py-14 px-6 text-center">
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/50 py-14 px-6 text-center">
       <p className="text-sm font-semibold">{title}</p>
-      <p className="mt-1 max-w-md text-sm text-muted-foreground">{description}</p>
+      <p className="mt-1 max-w-md text-xs text-muted-foreground leading-relaxed">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -151,15 +151,16 @@ export function AlertBanner({
   message: string;
 }) {
   const styles = {
-    amber: "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300",
-    red: "border-red-500/30 bg-red-500/10 text-red-800 dark:text-red-300",
-    blue: "border-blue-500/30 bg-blue-500/10 text-blue-800 dark:text-blue-300",
-    green: "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
+    amber: "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-300",
+    red: "border-rose-500/25 bg-rose-500/10 text-rose-800 dark:text-rose-300",
+    blue: "border-indigo-500/25 bg-indigo-500/10 text-indigo-800 dark:text-indigo-300",
+    green: "border-emerald-500/25 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
   };
   return (
-    <div className={cn("rounded-lg border px-4 py-3 text-sm", styles[tone])}>
+    <div className={cn("rounded-xl border px-4 py-3 text-xs", styles[tone])}>
       <p className="font-semibold">{title}</p>
-      <p className="mt-0.5 opacity-90">{message}</p>
+      <p className="mt-0.5 opacity-90 leading-relaxed">{message}</p>
     </div>
   );
 }
+

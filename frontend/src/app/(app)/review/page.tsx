@@ -84,12 +84,20 @@ export default function EmailReviewPage() {
             <DraftDetailPane
               key={selected.id}
               draft={selected} subject={subject} setSubject={setSubject} body={body} setBody={setBody} busy={busy}
-              onSave={() => runAction(() => apiRequest(`/drafts/${selected.id}`, { method: "PATCH", body: JSON.stringify({ subject, body }) }), "Draft updated and re-validated.")}
+              onSave={() => runAction(() => apiRequest(`/drafts/${selected.id}`, { method: "PATCH", body: JSON.stringify({ subject, body }) }), "Draft saved.")}
               onReformat={() => runAction(() => apiRequest(`/drafts/${selected.id}/reformat`, { method: "POST" }), "Draft formatted with salutation, body paragraphs, and closing.")}
               onRegenerate={() => runAction(() => apiRequest(`/drafts/${selected.id}/regenerate`, { method: "POST" }), "Draft regenerated and audited.")}
-              onApprove={() => runAction(() => apiRequest(`/drafts/${selected.id}/approve`, { method: "POST", body: JSON.stringify({}) }), "Draft approved. Ready to send.")}
               onReject={() => runAction(() => apiRequest(`/drafts/${selected.id}/reject`, { method: "POST", body: JSON.stringify({}) }), "Draft rejected.")}
-              onSend={() => runAction(() => apiRequest(`/drafts/${selected.id}/send`, { method: "POST" }), "Email sent through connected account and recorded.")}
+              onApproveAndSend={() => runAction(async () => {
+                // Save any inline edits before authorizing & sending
+                if (subject !== selected.subject || body !== selected.body) {
+                  await apiRequest(`/drafts/${selected.id}`, { method: "PATCH", body: JSON.stringify({ subject, body }) });
+                }
+                if (selected.status !== "APPROVED") {
+                  await apiRequest(`/drafts/${selected.id}/approve`, { method: "POST", body: JSON.stringify({ notes: "Approved & sent from Email Review" }) });
+                }
+                await apiRequest(`/drafts/${selected.id}/send`, { method: "POST" });
+              }, "Email approved and sent through your connected inbox.")}
               onUpdateContactEmail={(email) => runAction(() => apiRequest(`/leads/contacts/${selected.contact_id}`, { method: "PATCH", body: JSON.stringify({ email, email_verification_status: "verified" }) }), "Recipient email updated.")}
               onEnrichContactEmail={() => runAction(async () => {
                 const res = await apiRequest<{ email: string | null; email_verification_status: string; detail: string }>(`/leads/contacts/${selected.contact_id}/enrich-email`, { method: "POST" });

@@ -2,9 +2,7 @@
 
 import type { CampaignConfig, EmailIntegration, ResumeRecord } from "@/lib/types";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from "@/components/ui/primitives";
-
-const toCsv = (arr: string[]) => arr.join(", ");
-const fromCsv = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
+import { CampaignTargetingCard } from "@/components/campaigns/CampaignTargetingCard";
 
 export function CampaignConfigForm({
   name, setName, config, setConfig, resumes, integrations,
@@ -24,78 +22,72 @@ export function CampaignConfigForm({
   onSave: () => void; onLaunch: () => void;
 }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>2. Interpreted Configuration</CardTitle>
-        <CardDescription>Review and refine structured targets before saving or launching.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="text-xs font-medium">Campaign Name</label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Seed AI Backend Outreach" className="mt-1" />
-          </div>
-          <div>
-            <label className="text-xs font-medium">Resume Version (locked for campaign)</label>
-            <select value={resumeId} onChange={(e) => setResumeId(e.target.value)} className="mt-1 flex h-9 w-full rounded-md border border-border bg-background px-3 text-sm">
-              <option value="">Select uploaded resume...</option>
-              {resumes.map((r) => <option key={r.id} value={r.id}>v{r.version_number} · {r.original_filename}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="text-xs font-medium">Sending Email Account</label>
-            <select value={integrationId} onChange={(e) => setIntegrationId(e.target.value)} className="mt-1 flex h-9 w-full rounded-md border border-border bg-background px-3 text-sm">
-              <option value="">Default connected account</option>
-              {integrations.map((i) => <option key={i.id} value={i.id}>{i.provider.toUpperCase()} · {i.email_address}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="text-xs font-medium">Target Companies</label>
-            <Input type="number" min={1} max={50} value={targetCount} onChange={(e) => setTargetCount(Number(e.target.value) || 10)} className="mt-1" />
-          </div>
-          {(
-            [
-              ["target_roles", "Target Roles"],
-              ["industries", "Industries"],
-              ["geographies", "Geographies"],
-              ["company_stages", "Company Stages"],
-              ["target_contacts", "Target Decision-Makers"],
-              ["technologies", "Technologies"],
-            ] as const
-          ).map(([field, label]) => (
-            <div key={field}>
-              <label className="text-xs font-medium">{label}</label>
-              <Input value={toCsv(config[field])} onChange={(e) => setConfig({ ...config, [field]: fromCsv(e.target.value) })} className="mt-1" />
+    <div className="space-y-5">
+      <CampaignTargetingCard config={config} setConfig={setConfig} />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Execution & Delivery Settings</CardTitle>
+          <CardDescription>Choose your locked resume version, mailbox, and pacing limits.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label className="text-xs font-medium text-muted-foreground">Campaign Name</label>
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Seed AI Backend Outreach" className="mt-1" />
             </div>
-          ))}
-          <div>
-            <label className="text-xs font-medium">Daily Outreach Limit</label>
-            <Input type="number" min={1} max={100} value={config.daily_outreach_limit} onChange={(e) => setConfig({ ...config, daily_outreach_limit: Number(e.target.value) || 20 })} className="mt-1" />
+            <div>
+              <label className="text-xs font-medium text-muted-foreground">Locked Resume Version</label>
+              <select value={resumeId} onChange={(e) => setResumeId(e.target.value)} className="mt-1 flex h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:border-primary/60 focus:outline-none">
+                <option value="">Select uploaded resume...</option>
+                {resumes.map((r) => <option key={r.id} value={r.id}>v{r.version_number} · {r.original_filename}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground">Sending Email Account</label>
+              <select value={integrationId} onChange={(e) => setIntegrationId(e.target.value)} className="mt-1 flex h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:border-primary/60 focus:outline-none">
+                <option value="">Default connected account</option>
+                {integrations.map((i) => <option key={i.id} value={i.id}>{i.provider.toUpperCase()} · {i.email_address}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground">Companies to Discover</label>
+              <Input type="number" min={1} max={50} value={targetCount} onChange={(e) => setTargetCount(Number(e.target.value) || 10)} className="mt-1" />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground">Daily Sending Limit</label>
+              <Input type="number" min={1} max={100} value={config.daily_outreach_limit} onChange={(e) => setConfig({ ...config, daily_outreach_limit: Number(e.target.value) || 20 })} className="mt-1" />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground">Remote Preference</label>
+              <select value={config.remote_preference} onChange={(e) => setConfig({ ...config, remote_preference: e.target.value })} className="mt-1 flex h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:border-primary/60 focus:outline-none">
+                <option value="any">Any (Remote / Onsite / Hybrid)</option>
+                <option value="remote">Remote Preferred</option>
+                <option value="remote_or_relocation">Remote or Relocation</option>
+                <option value="onsite">Onsite / Hybrid</option>
+              </select>
+            </div>
           </div>
-          <div>
-            <label className="text-xs font-medium">Remote Preference</label>
-            <Input value={config.remote_preference} onChange={(e) => setConfig({ ...config, remote_preference: e.target.value })} className="mt-1" />
+
+          <div className="flex flex-col gap-2.5 rounded-xl bg-muted/40 p-3.5 text-xs">
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input type="checkbox" checked={followupsEnabled} onChange={(e) => setFollowupsEnabled(e.target.checked)} className="rounded border-border text-primary" />
+              <span>Enable controlled follow-ups (automatically stopped on reply or opt-out)</span>
+            </label>
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input type="checkbox" checked={autoSend} onChange={(e) => setAutoSend(e.target.checked)} className="rounded border-border text-primary" />
+              <span>Explicitly authorize auto-sending verified, audit-passed emails (off by default)</span>
+            </label>
           </div>
-        </div>
 
-        <div className="flex flex-wrap gap-6 pt-2 text-xs">
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={followupsEnabled} onChange={(e) => setFollowupsEnabled(e.target.checked)} />
-            Enable controlled follow-ups (paused automatically on reply or opt-out)
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={autoSend} onChange={(e) => setAutoSend(e.target.checked)} />
-            Explicitly authorize auto-sending verified, audit-passed emails
-          </label>
-        </div>
-
-        <div className="flex items-center gap-3 pt-2">
-          <Button onClick={onSave} variant="outline" disabled={creating || !canSubmit}>Save Draft Campaign</Button>
-          <Button onClick={onLaunch} disabled={creating || !canSubmit || !resumeId}>
-            {creating ? "Launching..." : "Create & Launch Research"}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+            <Button onClick={onSave} variant="outline" disabled={creating || !canSubmit}>Save Draft</Button>
+            <Button onClick={onLaunch} disabled={creating || !canSubmit || !resumeId}>
+              {creating ? "Launching..." : "Create & Launch Research"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
   );
 }

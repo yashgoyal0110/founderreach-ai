@@ -90,23 +90,25 @@ export default function NewCampaignPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-6 max-w-5xl">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Create Outreach Campaign</h1>
-        <p className="text-sm text-muted-foreground">Enter one natural-language instruction. Gemini generates a validated configuration you can edit before launching.</p>
+        <h1 className="text-2xl font-semibold tracking-tight">Create Campaign</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Describe who you want to reach in plain English. Gemini extracts structured tags you can refine before launching.</p>
       </div>
       {error && <AlertBanner tone="red" title="Error" message={error} />}
       {clarifications.length > 0 && <AlertBanner tone="amber" title="Clarification Requested" message={clarifications.join(" ")} />}
-      <Card>
+      <Card className="border-primary/20 bg-gradient-to-b from-primary/[0.03] to-card">
         <CardHeader>
-          <CardTitle>1. Natural-Language Instruction</CardTitle>
-          <CardDescription>Specify industries, roles, startup stages, locations, and decision-makers.</CardDescription>
+          <CardTitle className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-primary" /> Campaign Brief</CardTitle>
+          <CardDescription>Write one instruction covering target roles, startup stages, industries, and locations.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <Textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Find early-stage AI startups in India and the US, seed to Series A. Target founders and CTOs for backend and GenAI engineering roles." />
-          <Button type="button" onClick={handleInterpret} disabled={interpreting}>
-            <Sparkles className="h-4 w-4" />{interpreting ? "Interpreting..." : "Interpret with Gemini"}
-          </Button>
+          <Textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Find early-stage robotics and AI startups in the US, Europe, and India (Seed to Series A). Target founders and CTOs for robotics & backend engineering roles." />
+          <div className="flex justify-end">
+            <Button type="button" onClick={handleInterpret} disabled={interpreting}>
+              <Sparkles className="h-4 w-4" />{interpreting ? "Interpreting..." : "Interpret Brief"}
+            </Button>
+          </div>
         </CardContent>
       </Card>
       <CampaignConfigForm
