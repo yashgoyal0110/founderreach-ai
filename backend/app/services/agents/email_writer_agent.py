@@ -23,6 +23,7 @@ def generate_personalized_email(
     user_id: str,
     campaign_id: str,
     regeneration_feedback: list[str] | None = None,
+    resume_link_url: str | None = None,
 ) -> GeneratedEmailSchema:
     """Agent 5: Generates a natural, evidence-backed outreach email obeying all global writing rules."""
     policy = get_active_writing_policy(db)
@@ -89,5 +90,6 @@ def generate_personalized_email(
         fallback_body=result.body,
         recipient_name=str(decision_maker.get("full_name", "")),
         candidate_name=str(candidate_profile.get("name", "")),
+        resume_link_url=resume_link_url,
     )
     return result

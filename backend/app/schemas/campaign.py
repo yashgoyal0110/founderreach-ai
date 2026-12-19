@@ -26,6 +26,17 @@ class InterpretCampaignRequest(BaseModel):
     prompt: str = Field(min_length=10, max_length=4000)
 
 
+class RefinePromptRequest(BaseModel):
+    prompt: str = Field(min_length=5, max_length=4000)
+    resume_id: str | None = None
+
+
+class RefinePromptResponse(BaseModel):
+    original_prompt: str
+    refined_prompt: str
+    improvements: list[str] = Field(default_factory=list)
+
+
 class InterpretCampaignResponse(BaseModel):
     original_prompt: str
     suggested_name: str
@@ -46,6 +57,8 @@ class CampaignCreateRequest(BaseModel):
     max_followups: int = Field(default=2, ge=0, le=5)
     daily_limit: int = Field(default=20, ge=1, le=100)
     target_company_count: int = Field(default=10, ge=1, le=50)
+    include_resume_link: bool = False
+    resume_link_url: str | None = Field(default=None, max_length=1024)
     launch_immediately: bool = False
 
 
@@ -60,6 +73,8 @@ class CampaignUpdateRequest(BaseModel):
     max_followups: int | None = Field(default=None, ge=0, le=5)
     daily_limit: int | None = Field(default=None, ge=1, le=100)
     target_company_count: int | None = Field(default=None, ge=1, le=50)
+    include_resume_link: bool | None = None
+    resume_link_url: str | None = Field(default=None, max_length=1024)
 
 
 class CampaignResponse(BaseModel):
@@ -77,6 +92,8 @@ class CampaignResponse(BaseModel):
     max_followups: int
     daily_limit: int
     target_company_count: int
+    include_resume_link: bool = False
+    resume_link_url: str | None = None
     error_message: str | None
     started_at: datetime | None
     completed_at: datetime | None

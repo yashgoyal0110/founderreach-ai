@@ -8,7 +8,8 @@ export function CampaignConfigForm({
   name, setName, config, setConfig, resumes, integrations,
   resumeId, setResumeId, integrationId, setIntegrationId,
   targetCount, setTargetCount, followupsEnabled, setFollowupsEnabled,
-  autoSend, setAutoSend, creating, canSubmit, onSave, onLaunch,
+  autoSend, setAutoSend, includeResumeLink, setIncludeResumeLink,
+  resumeLinkUrl, setResumeLinkUrl, creating, canSubmit, onSave, onLaunch,
 }: {
   name: string; setName: (s: string) => void;
   config: CampaignConfig; setConfig: (c: CampaignConfig) => void;
@@ -18,6 +19,8 @@ export function CampaignConfigForm({
   targetCount: number; setTargetCount: (n: number) => void;
   followupsEnabled: boolean; setFollowupsEnabled: (b: boolean) => void;
   autoSend: boolean; setAutoSend: (b: boolean) => void;
+  includeResumeLink: boolean; setIncludeResumeLink: (b: boolean) => void;
+  resumeLinkUrl: string; setResumeLinkUrl: (s: string) => void;
   creating: boolean; canSubmit: boolean;
   onSave: () => void; onLaunch: () => void;
 }) {
@@ -69,13 +72,29 @@ export function CampaignConfigForm({
             </div>
           </div>
 
-          <div className="flex flex-col gap-2.5 rounded-xl bg-muted/40 p-3.5 text-xs">
+          <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-muted/35 p-4 text-xs">
+            <label className="flex items-center gap-2.5 cursor-pointer font-medium text-foreground">
+              <input type="checkbox" checked={includeResumeLink} onChange={(e) => setIncludeResumeLink(e.target.checked)} className="rounded border-border accent-primary" />
+              <span>Attach resume as a link in every email</span>
+            </label>
+            {includeResumeLink && (
+              <div className="pl-6 space-y-1">
+                <label className="block text-[11px] text-muted-foreground">Public Resume Link (Google Drive, Notion, Portfolio PDF, etc.)</label>
+                <Input
+                  type="url"
+                  value={resumeLinkUrl}
+                  onChange={(e) => setResumeLinkUrl(e.target.value)}
+                  placeholder="https://drive.google.com/file/d/... or https://yoursite.com/resume.pdf"
+                  className="max-w-xl"
+                />
+              </div>
+            )}
             <label className="flex items-center gap-2.5 cursor-pointer">
-              <input type="checkbox" checked={followupsEnabled} onChange={(e) => setFollowupsEnabled(e.target.checked)} className="rounded border-border text-primary" />
+              <input type="checkbox" checked={followupsEnabled} onChange={(e) => setFollowupsEnabled(e.target.checked)} className="rounded border-border accent-primary" />
               <span>Enable controlled follow-ups (automatically stopped on reply or opt-out)</span>
             </label>
             <label className="flex items-center gap-2.5 cursor-pointer">
-              <input type="checkbox" checked={autoSend} onChange={(e) => setAutoSend(e.target.checked)} className="rounded border-border text-primary" />
+              <input type="checkbox" checked={autoSend} onChange={(e) => setAutoSend(e.target.checked)} className="rounded border-border accent-primary" />
               <span>Explicitly authorize auto-sending verified, audit-passed emails (off by default)</span>
             </label>
           </div>

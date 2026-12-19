@@ -3,100 +3,72 @@
 import { useEffect, useState } from "react";
 import { apiRequest, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { AlertBanner, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from "@/components/ui/primitives";
+import { AlertBanner, Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
+import { AdminGeminiCard, type GeminiCfg } from "@/components/admin/AdminGeminiCard";
 import { AdminPolicyCard, type WritingPolicyState } from "@/components/admin/AdminPolicyCard";
 import { AdminUsersCard, type AdminUser } from "@/components/admin/AdminUsersCard";
+import { AdminOpsPanel, type AdminAIRequestRow, type AdminCampaignRow, type AdminJobRow } from "@/components/admin/AdminOpsPanel";
 
-interface GeminiCfg {
-  api_key_configured: boolean;
-  api_key_source: string;
-  default_model: string;
-  fallback_model: string;
-  temperature: number;
-  max_output_tokens: number;
-  timeout_seconds: number;
-  requests_per_minute_limit: number;
-  enable_search_grounding: boolean;
-  enable_url_context: boolean;
-}
-
-interface AdminMetrics {
-  total_users: number;
-  total_campaigns: number;
-  total_ai_calls: number;
-  failed_ai_calls: number;
-  total_tokens: number;
-  estimated_cost_usd: number;
-  jobs_running: number;
-  jobs_failed: number;
-}
+interface AdminMetrics { total_users: number; total_campaigns: number; total_tokens: number; estimated_cost_usd: number; }
+interface PolicyVersionRow { id: string; version_number: number; is_active: boolean; change_notes: string | null; }
 
 export default function AdminDashboardPage() {
   const { user } = useAuth();
+  const [tab, setTab] = useState<"models" | "users" | "ops">("models");
   const [gemini, setGemini] = useState<GeminiCfg | null>(null);
-  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [models, setModels] = useState<string[]>([]);
   const [policy, setPolicy] = useState<WritingPolicyState | null>(null);
+  const [versions, setVersions] = useState<PolicyVersionRow[]>([]);
   const [metrics, setMetrics] = useState<AdminMetrics | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [campaigns, setCampaigns] = useState<AdminCampaignRow[]>([]);
+  const [jobs, setJobs] = useState<AdminJobRow[]>([]);
+  const [aiRequests, setAiRequests] = useState<AdminAIRequestRow[]>([]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
   const load = async () => {
     try {
-      const [g, p, m, u] = await Promise.all([
+      const [g, mList, p, m, u, c, j, r] = await Promise.all([
         apiRequest<GeminiCfg>("/admin/settings/gemini"),
-        apiRequest<{ active: WritingPolicyState }>("/admin/writing-policy"),
+        apiRequest<{ models: string[] }>("/admin/models"),
+        apiRequest<{ active: WritingPolicyState; versions: PolicyVersionRow[] }>("/admin/writing-policy"),
         apiRequest<AdminMetrics>("/admin/metrics"),
         apiRequest<AdminUser[]>("/admin/users"),
+        apiRequest<AdminCampaignRow[]>("/admin/campaigns"),
+        apiRequest<AdminJobRow[]>("/admin/jobs"),
+        apiRequest<AdminAIRequestRow[]>("/admin/ai-requests"),
       ]);
-      setGemini(g); setPolicy(p.active); setMetrics(m); setUsers(u);
+      setGemini(g); setModels(mList.models || []); setPolicy(p.active); setVersions(p.versions || []);
+      setMetrics(m); setUsers(u); setCampaigns(c); setJobs(j); setAiRequests(r);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Admin data unavailable");
     }
   };
 
-  useEffect(() => {
-    if (user?.role === "super_admin") load();
-  }, [user]);
-
-  if (user?.role !== "super_admin") {
-    return <AlertBanner tone="red" title="Access Denied" message="Super Admin privileges are required to view platform configuration." />;
-  }
-
-  const saveGemini = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!gemini) return;
-    setError(""); setNotice("");
-    try {
-      const updated = await apiRequest<GeminiCfg>("/admin/settings/gemini", {
-        method: "PUT",
-        body: JSON.stringify({ ...gemini, api_key: apiKeyInput.trim() || undefined }),
-      });
-      setGemini(updated);
-      setApiKeyInput("");
-      setNotice("Gemini settings saved (API key encrypted at rest).");
-    } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "Failed to save Gemini settings");
-    }
-  };
+  useEffect(() => { if (user?.role === "super_admin") load(); }, [user]);
+  if (user?.role !== "super_admin") return <AlertBanner tone="red" title="Access Denied" message="Super Admin privileges required." />;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Platform Admin Console</h1>
-        <p className="text-sm text-muted-foreground">Manage Gemini models, versioned writing policies, and operational health. Private user resumes and email contents are never accessible here.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Super Admin Console</h1>
+          <p className="text-sm text-muted-foreground">Full platform control over Gemini multi-model routing, writing policies, users, campaigns, and jobs.</p>
+        </div>
+        <div className="inline-flex rounded-xl border border-border bg-card p-1 text-xs">
+          {([["models", "Models & Policy"], ["users", "Users & Access"], ["ops", "Campaigns, Jobs & AI Logs"]] as const).map(([id, label]) => (
+            <button key={id} onClick={() => setTab(id)} className={`rounded-lg px-3 py-1.5 font-medium transition-colors ${tab === id ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>
+          ))}
+        </div>
       </div>
+
       {error && <AlertBanner tone="red" title="Error" message={error} />}
-      {notice && <AlertBanner tone="green" title="Saved" message={notice} />}
+      {notice && <AlertBanner tone="green" title="Success" message={notice} />}
 
       {metrics && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            ["Total Users", metrics.total_users],
-            ["Total Campaigns", metrics.total_campaigns],
-            ["Gemini Tokens", metrics.total_tokens.toLocaleString()],
-            ["Est. AI Spend", `$${metrics.estimated_cost_usd}`],
-          ].map(([k, v]) => (
+          {[["Total Users", metrics.total_users], ["Total Campaigns", metrics.total_campaigns], ["Gemini Tokens", metrics.total_tokens.toLocaleString()], ["Est. AI Spend", `$${metrics.estimated_cost_usd}`]].map(([k, v]) => (
             <Card key={String(k)}>
               <CardHeader className="pb-1"><span className="text-xs text-muted-foreground">{k}</span></CardHeader>
               <CardContent><div className="text-2xl font-semibold">{v}</div></CardContent>
@@ -105,32 +77,29 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {gemini && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <CardTitle>Gemini AI Configuration</CardTitle>
-              <Badge tone={gemini.api_key_configured ? "green" : "amber"}>
-                {gemini.api_key_configured ? `Key Set (${gemini.api_key_source})` : "API Key Missing"}
-              </Badge>
-            </div>
-            <CardDescription>Primary & fallback models apply dynamically across all AI agents.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={saveGemini} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <Input type="password" placeholder="New Gemini API Key (optional)" value={apiKeyInput} onChange={(e) => setApiKeyInput(e.target.value)} />
-              <Input placeholder="Default Model" value={gemini.default_model} onChange={(e) => setGemini({ ...gemini, default_model: e.target.value })} />
-              <Input placeholder="Fallback Model" value={gemini.fallback_model} onChange={(e) => setGemini({ ...gemini, fallback_model: e.target.value })} />
-              <Input type="number" step="0.1" placeholder="Temperature" value={gemini.temperature} onChange={(e) => setGemini({ ...gemini, temperature: Number(e.target.value) })} />
-              <Input type="number" placeholder="RPM Limit" value={gemini.requests_per_minute_limit} onChange={(e) => setGemini({ ...gemini, requests_per_minute_limit: Number(e.target.value) })} />
-              <Button type="submit">Save Gemini Settings</Button>
-            </form>
-          </CardContent>
-        </Card>
+      {tab === "models" && (
+        <div className="space-y-5">
+          {gemini && <AdminGeminiCard gemini={gemini} setGemini={setGemini} availableModels={models} onSaved={setNotice} onError={setError} />}
+          {policy && <AdminPolicyCard policy={policy} setPolicy={setPolicy} onSaved={(m) => { setNotice(m); load(); }} onError={setError} />}
+          {versions.length > 0 && (
+            <Card>
+              <CardHeader><CardTitle>Policy Version History</CardTitle></CardHeader>
+              <CardContent className="space-y-2 text-xs">
+                {versions.map((v) => (
+                  <div key={v.id} className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+                    <div><span className="font-semibold">v{v.version_number}</span> · {v.change_notes || "Update"}</div>
+                    {v.is_active ? <span className="font-medium text-emerald-700 dark:text-emerald-300">Active</span> : (
+                      <Button variant="outline" size="sm" onClick={() => apiRequest(`/admin/writing-policy/${v.id}/activate`, { method: "POST" }).then(() => { setNotice(`Activated policy v${v.version_number}`); load(); })}>Activate</Button>
+                    )}
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+        </div>
       )}
-
-      {policy && <AdminPolicyCard policy={policy} setPolicy={setPolicy} onSaved={setNotice} onError={setError} />}
-      <AdminUsersCard users={users} onToggle={(u) => apiRequest(`/admin/users/${u.id}`, { method: "PATCH", body: JSON.stringify({ is_active: !u.is_active }) }).then(load)} />
+      {tab === "users" && <AdminUsersCard users={users} onReload={load} />}
+      {tab === "ops" && <AdminOpsPanel campaigns={campaigns} jobs={jobs} aiRequests={aiRequests} onReload={load} onNotice={setNotice} />}
     </div>
   );
 }

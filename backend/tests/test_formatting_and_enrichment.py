@@ -66,3 +66,68 @@ def test_email_enrichment_prefers_verified_site_email_and_marks_mx_pattern_unver
         )
     assert res3["email"] == "evan@weaverobotics.com"
     assert res3["status"] == "unverified"
+
+
+def test_resume_link_included_in_assembled_email_and_campaign_api(client):
+    from tests.conftest import auth_headers, register_user
+
+    body = assemble_formatted_email(
+        salutation="Hi Maya,",
+        body_paragraphs=["Saw your robotics work.", "I built MuJoCo pipelines.", "Open to a quick chat?"],
+        closing="Best,",
+        signature="Alex Rivera",
+        resume_link_url="https://drive.google.com/file/d/example/view",
+    )
+    assert "Resume: https://drive.google.com/file/d/example/view" in body
+    assert validate_email_layout(body) == []
+
+    hdr = auth_headers(register_user(client, "rlink@example.com")["access_token"])
+    bad = client.post(
+        "/api/v1/campaigns",
+        json={
+            "name": "Bad Link Campaign",
+            "natural_language_prompt": "Find seed AI startups in US",
+            "config": {"target_roles": ["Backend"]},
+            "include_resume_link": True,
+            "resume_link_url": "",
+        },
+        headers=hdr,
+    )
+    assert bad.status_code == 400
+
+    ok = client.post(
+        "/api/v1/campaigns",
+        json={
+            "name": "Resume Link Campaign",
+            "natural_language_prompt": "Find seed AI startups in US",
+            "config": {"target_roles": ["Backend"]},
+            "include_resume_link": True,
+            "resume_link_url": "https://drive.google.com/file/d/example/view",
+        },
+        headers=hdr,
+    )
+    assert ok.status_code == 201
+    assert ok.json()["include_resume_link"] is True
+    assert ok.json()["resume_link_url"] == "https://drive.google.com/file/d/example/view"
+
+
+def test_refine_prompt_endpoint_and_admin_full_ops(client, db_session):
+    from app.schemas.campaign import RefinePromptResponse
+    from tests.conftest import auth_headers, create_super_admin, register_user
+
+    hdr = auth_headers(register_user(client, "refine@example.com")["access_token"])
+    mocked = RefinePromptResponse(
+        original_prompt="find robotics startups in us and india",
+        refined_prompt="Find seed to Series A robotics startups in the US and India targeting founders and CTOs for robotics software roles.",
+        improvements=["Clarified target decision-makers and role focus"],
+    )
+    with patch("app.api.v1.campaigns.refine_campaign_prompt", return_value=mocked):
+        r = client.post("/api/v1/campaigns/refine-prompt", json={"prompt": "find robotics startups in us and india"}, headers=hdr)
+    assert r.status_code == 200
+    assert "robotics startups" in r.json()["refined_prompt"].lower()
+
+    admin_hdr = auth_headers(create_super_admin(db_session, client)["access_token"])
+    assert client.get("/api/v1/admin/campaigns", headers=admin_hdr).status_code == 200
+    assert client.get("/api/v1/admin/jobs", headers=admin_hdr).status_code == 200
+    assert client.get("/api/v1/admin/ai-requests", headers=admin_hdr).status_code == 200
+    assert client.get("/api/v1/admin/models", headers=admin_hdr).status_code == 200

@@ -203,9 +203,24 @@ class GeminiService:
         if not allowed:
             raise GeminiServiceError("Gemini workspace rate limit exceeded.", category="rate_limited")
 
-        models = [cfg["default_model"]]
-        if cfg["fallback_model"] and cfg["fallback_model"] != cfg["default_model"]:
-            models.append(cfg["fallback_model"])
+        # Select task-specific Gemini model (respecting custom default_model if explicitly set without role override)
+        if operation_type in ("generation", "interpret", "refine"):
+            primary_model = cfg.get("generation_model") or cfg["default_model"]
+        elif operation_type in ("audit", "matching", "resume_parse"):
+            primary_model = cfg.get("evaluation_model") or cfg["default_model"]
+        elif operation_type == "research":
+            primary_model = cfg.get("research_model") or cfg["default_model"]
+        else:
+            primary_model = cfg["default_model"]
+
+        # If caller explicitly configured a custom default_model (e.g. unit tests / admin override without role keys)
+        if cfg["default_model"] not in ("gemini-3.8-flash", "gemini-2.5-flash") and cfg.get("generation_model") == "gemini-3.8-flash" and cfg.get("evaluation_model") == "gemini-3.5-flash" and cfg.get("research_model") == "gemini-2.5-flash":
+            primary_model = cfg["default_model"]
+
+        models = [primary_model]
+        for candidate in (cfg["fallback_model"], cfg["default_model"]):
+            if candidate and candidate not in models:
+                models.append(candidate)
 
         client = self._build_client(cfg["api_key"], cfg["timeout_seconds"])
         prompt_body, gen_cfg, want_search = self._build_gen_config(

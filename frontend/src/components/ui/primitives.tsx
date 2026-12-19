@@ -13,7 +13,7 @@ export function Button({
   size?: "sm" | "md" | "lg";
 }) {
   const variants = {
-    primary: "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm",
+    primary: "bg-gradient-to-r from-[#C2572B] to-[#D66F33] text-white hover:brightness-105 shadow-sm dark:from-[#D96B3D] dark:to-[#E3834A]",
     secondary: "bg-muted text-foreground hover:bg-muted/80",
     outline: "border border-border bg-card hover:bg-muted/70 text-foreground",
     ghost: "hover:bg-muted/70 text-muted-foreground hover:text-foreground",
@@ -96,10 +96,10 @@ export function Badge({
 }) {
   const tones = {
     neutral: "bg-muted text-muted-foreground border-border",
-    blue: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border-indigo-500/20",
-    green: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20",
-    amber: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20",
-    red: "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20",
+    blue: "bg-primary/10 text-primary border-primary/25",
+    green: "bg-emerald-700/10 text-emerald-800 dark:text-emerald-300 border-emerald-700/20",
+    amber: "bg-amber-600/10 text-amber-800 dark:text-amber-300 border-amber-600/25",
+    red: "bg-rose-600/10 text-rose-700 dark:text-rose-300 border-rose-600/25",
   };
   return (
     <span className={cn("inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium", tones[tone], className)}>

@@ -51,8 +51,11 @@ class Settings(BaseSettings):
 
     # Gemini
     GEMINI_API_KEY: str = ""
-    GEMINI_DEFAULT_MODEL: str = "gemini-2.5-flash"
-    GEMINI_FALLBACK_MODEL: str = "gemini-2.0-flash"
+    GEMINI_DEFAULT_MODEL: str = "gemini-3.8-flash"
+    GEMINI_GENERATION_MODEL: str = "gemini-3.8-flash"
+    GEMINI_EVALUATION_MODEL: str = "gemini-3.5-flash"
+    GEMINI_RESEARCH_MODEL: str = "gemini-2.5-flash"
+    GEMINI_FALLBACK_MODEL: str = "gemini-2.5-flash"
     GEMINI_TIMEOUT_SECONDS: int = 60
     GEMINI_MAX_RETRIES: int = 3
 

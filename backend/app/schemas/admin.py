@@ -7,6 +7,9 @@ from pydantic import BaseModel, Field
 class AdminGeminiSettingsUpdate(BaseModel):
     api_key: str | None = Field(default=None, description="Optional new Gemini API key; stored encrypted.")
     default_model: str = Field(min_length=2, max_length=128)
+    generation_model: str | None = Field(default=None, min_length=2, max_length=128)
+    evaluation_model: str | None = Field(default=None, min_length=2, max_length=128)
+    research_model: str | None = Field(default=None, min_length=2, max_length=128)
     fallback_model: str = Field(min_length=2, max_length=128)
     temperature: float = Field(default=0.2, ge=0.0, le=1.5)
     max_output_tokens: int = Field(default=4096, ge=256, le=32768)

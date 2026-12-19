@@ -59,11 +59,15 @@ def get_gemini_runtime_config(db: Session) -> dict[str, Any]:
         key_source = "environment"
 
     stored = cfg_row.value_json if cfg_row and cfg_row.value_json else {}
+    default_m = stored.get("default_model", env.GEMINI_DEFAULT_MODEL)
     return {
         "api_key": api_key,
         "api_key_configured": bool(api_key),
         "api_key_source": key_source,
-        "default_model": stored.get("default_model", env.GEMINI_DEFAULT_MODEL),
+        "default_model": default_m,
+        "generation_model": stored.get("generation_model", env.GEMINI_GENERATION_MODEL),
+        "evaluation_model": stored.get("evaluation_model", env.GEMINI_EVALUATION_MODEL),
+        "research_model": stored.get("research_model", env.GEMINI_RESEARCH_MODEL),
         "fallback_model": stored.get("fallback_model", env.GEMINI_FALLBACK_MODEL),
         "temperature": float(stored.get("temperature", 0.2)),
         "max_output_tokens": int(stored.get("max_output_tokens", 4096)),

@@ -125,6 +125,7 @@ def assemble_formatted_email(
     fallback_body: str = "",
     recipient_name: str = "",
     candidate_name: str = "",
+    resume_link_url: str | None = None,
 ) -> str:
     paras = [_clean_text(p) for p in (body_paragraphs or []) if p and p.strip()]
     if salutation.strip() and paras:
@@ -133,9 +134,16 @@ def assemble_formatted_email(
             sal = sal.rstrip(":") + ","
         cl = (closing.strip() or "Best,").rstrip(",") + ","
         sig = signature.strip() or candidate_name.strip()
-        sign_off = f"{cl}\n{sig}" if sig else cl
-        return "\n\n".join([sal, *paras, sign_off])
-    return normalize_email_layout(fallback_body, recipient_name=recipient_name, candidate_name=candidate_name)
+        sign_lines = [cl]
+        if sig:
+            sign_lines.append(sig)
+        if resume_link_url and resume_link_url.strip() and resume_link_url.strip() not in "\n".join(paras + sign_lines):
+            sign_lines.append(f"Resume: {resume_link_url.strip()}")
+        return "\n\n".join([sal, *paras, "\n".join(sign_lines)])
+    formatted = normalize_email_layout(fallback_body, recipient_name=recipient_name, candidate_name=candidate_name)
+    if resume_link_url and resume_link_url.strip() and resume_link_url.strip() not in formatted:
+        formatted = f"{formatted}\nResume: {resume_link_url.strip()}"
+    return formatted
 
 
 def validate_email_layout(body: str) -> list[str]:

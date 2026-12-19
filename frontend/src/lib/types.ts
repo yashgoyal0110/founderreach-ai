@@ -131,6 +131,8 @@ export interface Campaign {
   max_followups: number;
   daily_limit: number;
   target_company_count: number;
+  include_resume_link?: boolean;
+  resume_link_url?: string | null;
   error_message: string | null;
   started_at: string | null;
   completed_at: string | null;

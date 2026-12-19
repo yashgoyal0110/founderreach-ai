@@ -19,8 +19,9 @@ from app.models.resume import CandidateProfile, CandidateProfileVersion, Resume
 from app.schemas.campaign import (
     BackgroundJobResponse, CampaignConfigSchema, CampaignCreateRequest,
     CampaignResponse, CampaignUpdateRequest, InterpretCampaignRequest, InterpretCampaignResponse,
+    RefinePromptRequest, RefinePromptResponse,
 )
-from app.services.agents.campaign_interpreter import interpret_campaign_prompt
+from app.services.agents.campaign_interpreter import interpret_campaign_prompt, refine_campaign_prompt
 from app.services.agents.deterministic_validator import compute_email_content_hash, count_words
 from app.services.agents.email_formatter import normalize_email_layout
 from app.services.audit_service import record_audit_log
@@ -60,6 +61,7 @@ def _to_campaign_resp(db: Session, c: Campaign) -> CampaignResponse:
         auto_send_authorized=c.auto_send_authorized, followups_enabled=c.followups_enabled,
         followup_delay_days=c.followup_delay_days, max_followups=c.max_followups,
         daily_limit=c.daily_limit, target_company_count=c.target_company_count,
+        include_resume_link=c.include_resume_link, resume_link_url=c.resume_link_url,
         error_message=c.error_message, started_at=c.started_at, completed_at=c.completed_at,
         created_at=c.created_at, updated_at=c.updated_at, config=cfg, stats=_campaign_stats(db, c.workspace_id, c.id),
     )
@@ -93,6 +95,29 @@ def interpret_prompt(payload: InterpretCampaignRequest, ctx: AuthContext = Depen
         raise HTTPException(status_code=502, detail=str(exc))
 
 
+@router.post("/refine-prompt", response_model=RefinePromptResponse)
+def refine_prompt_endpoint(payload: RefinePromptRequest, ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    profile_data = None
+    resume = None
+    if payload.resume_id:
+        resume = db.execute(select(Resume).where(Resume.id == payload.resume_id, Resume.workspace_id == ctx.workspace.id, Resume.deleted_at.is_(None))).scalar_one_or_none()
+    if resume is None:
+        resume = db.execute(select(Resume).where(Resume.workspace_id == ctx.workspace.id, Resume.deleted_at.is_(None)).order_by(Resume.is_active.desc(), Resume.version_number.desc())).scalars().first()
+    if resume:
+        prof = db.execute(select(CandidateProfile).where(CandidateProfile.resume_id == resume.id)).scalar_one_or_none()
+        if prof:
+            profile_data = prof.profile_data
+    try:
+        res = refine_campaign_prompt(db, prompt=payload.prompt, candidate_profile=profile_data, workspace_id=ctx.workspace.id, user_id=ctx.user.id)
+        db.commit()
+        return res
+    except GeminiNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except GeminiServiceError as exc:
+        db.commit()
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
 @router.post("", response_model=CampaignResponse, status_code=status.HTTP_201_CREATED)
 def create_campaign(payload: CampaignCreateRequest, ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
     if payload.resume_id:
@@ -113,6 +138,11 @@ def create_campaign(payload: CampaignCreateRequest, ctx: AuthContext = Depends(g
         if not db.execute(select(EmailIntegration.id).where(EmailIntegration.id == payload.email_integration_id, EmailIntegration.workspace_id == ctx.workspace.id, EmailIntegration.deleted_at.is_(None))).scalar_one_or_none():
             raise HTTPException(status_code=404, detail="Selected email integration not found.")
 
+    resume_url = (payload.resume_link_url or "").strip() or None
+    if payload.include_resume_link:
+        if not resume_url or not resume_url.startswith(("http://", "https://")):
+            raise HTTPException(status_code=400, detail="Enter a valid http(s) resume URL when 'Include resume link' is enabled.")
+
     c = Campaign(
         workspace_id=ctx.workspace.id, user_id=ctx.user.id, name=payload.name.strip(),
         natural_language_prompt=payload.natural_language_prompt.strip(),
@@ -121,6 +151,7 @@ def create_campaign(payload: CampaignCreateRequest, ctx: AuthContext = Depends(g
         auto_send_authorized=payload.auto_send_authorized, followups_enabled=payload.followups_enabled,
         followup_delay_days=payload.followup_delay_days, max_followups=payload.max_followups,
         daily_limit=payload.daily_limit, target_company_count=payload.target_company_count,
+        include_resume_link=payload.include_resume_link, resume_link_url=resume_url,
     )
     db.add(c)
     db.flush()
@@ -163,7 +194,7 @@ def update_campaign(campaign_id: str, payload: CampaignUpdateRequest, ctx: AuthC
     c = db.execute(select(Campaign).where(Campaign.id == campaign_id, Campaign.workspace_id == ctx.workspace.id, Campaign.deleted_at.is_(None))).scalar_one_or_none()
     if not c:
         raise HTTPException(status_code=404, detail="Campaign not found.")
-    for field in ("name", "natural_language_prompt", "email_integration_id", "auto_send_authorized", "followups_enabled", "followup_delay_days", "max_followups", "daily_limit", "target_company_count"):
+    for field in ("name", "natural_language_prompt", "email_integration_id", "auto_send_authorized", "followups_enabled", "followup_delay_days", "max_followups", "daily_limit", "target_company_count", "include_resume_link", "resume_link_url"):
         val = getattr(payload, field)
         if val is not None:
             setattr(c, field, val)

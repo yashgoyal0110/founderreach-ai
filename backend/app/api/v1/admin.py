@@ -48,7 +48,11 @@ def update_gemini_settings(payload: AdminGeminiSettingsUpdate, ctx: AuthContext 
     upsert_setting(
         db, key="gemini_config", category="gemini", is_secret=False,
         value_json={
-            "default_model": payload.default_model, "fallback_model": payload.fallback_model,
+            "default_model": payload.default_model,
+            "generation_model": payload.generation_model or payload.default_model,
+            "evaluation_model": payload.evaluation_model or payload.default_model,
+            "research_model": payload.research_model or payload.fallback_model,
+            "fallback_model": payload.fallback_model,
             "temperature": payload.temperature, "max_output_tokens": payload.max_output_tokens,
             "timeout_seconds": payload.timeout_seconds, "requests_per_minute_limit": payload.requests_per_minute_limit,
             "enable_search_grounding": payload.enable_search_grounding, "enable_url_context": payload.enable_url_context,
@@ -177,3 +181,91 @@ def platform_metrics(ctx: AuthContext = Depends(require_super_admin), db: Sessio
             for a in recent_audits
         ],
     }
+
+
+@router.get("/models")
+def list_available_gemini_models(ctx: AuthContext = Depends(require_super_admin), db: Session = Depends(get_db)):
+    cfg = get_gemini_runtime_config(db)
+    recommended = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.1-pro-preview", "gemini-2.5-flash", "gemini-2.5-pro"]
+    if not cfg["api_key_configured"]:
+        return {"models": recommended, "source": "defaults"}
+    try:
+        from google import genai
+        client = genai.Client(api_key=cfg["api_key"])
+        names = sorted({
+            m.name.removeprefix("models/")
+            for m in client.models.list()
+            if "gemini" in m.name.lower() and not any(x in m.name.lower() for x in ("embedding", "tts", "image", "audio", "transcribe", "live", "computer-use"))
+        })
+        return {"models": names or recommended, "source": "google_api"}
+    except Exception:
+        return {"models": recommended, "source": "defaults"}
+
+
+@router.post("/writing-policy/{version_id}/activate")
+def activate_writing_policy_version(version_id: str, ctx: AuthContext = Depends(require_super_admin), db: Session = Depends(get_db)):
+    target = db.execute(select(PromptVersion).where(PromptVersion.id == version_id)).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="Prompt version not found.")
+    for pv in db.execute(select(PromptVersion).where(PromptVersion.policy_name == target.policy_name)).scalars().all():
+        pv.is_active = pv.id == target.id
+    record_audit_log(db, action="admin.writing_policy_rollback", resource_type="prompt_version", resource_id=target.id, actor_user_id=ctx.user.id, details={"version": target.version_number})
+    db.commit()
+    return get_active_writing_policy(db)
+
+
+@router.get("/campaigns")
+def list_all_campaigns_admin(ctx: AuthContext = Depends(require_super_admin), db: Session = Depends(get_db)):
+    rows = db.execute(select(Campaign).where(Campaign.deleted_at.is_(None)).order_by(Campaign.created_at.desc()).limit(50)).scalars().all()
+    out = []
+    for c in rows:
+        owner = db.get(User, c.user_id)
+        out.append({
+            "id": c.id, "name": c.name, "owner_email": owner.email if owner else "",
+            "status": c.status, "progress_percent": c.progress_percent,
+            "target_company_count": c.target_company_count, "daily_limit": c.daily_limit,
+            "error_message": c.error_message, "created_at": c.created_at,
+        })
+    return out
+
+
+@router.post("/campaigns/{campaign_id}/{action}")
+def admin_control_campaign(campaign_id: str, action: str, ctx: AuthContext = Depends(require_super_admin), db: Session = Depends(get_db)):
+    if action not in ("pause", "cancel", "resume"):
+        raise HTTPException(status_code=400, detail="Unsupported action.")
+    c = db.execute(select(Campaign).where(Campaign.id == campaign_id, Campaign.deleted_at.is_(None))).scalar_one_or_none()
+    if not c:
+        raise HTTPException(status_code=404, detail="Campaign not found.")
+    if action == "pause":
+        c.previous_status, c.status = c.status, "PAUSED"
+    elif action == "cancel":
+        c.status = "CANCELLED"
+    elif action == "resume":
+        c.status = c.previous_status or "DISCOVERY"
+    record_audit_log(db, action=f"admin.campaign_{action}", resource_type="campaign", resource_id=c.id, actor_user_id=ctx.user.id)
+    db.commit()
+    return {"id": c.id, "status": c.status}
+
+
+@router.get("/jobs")
+def list_all_jobs_admin(ctx: AuthContext = Depends(require_super_admin), db: Session = Depends(get_db)):
+    rows = db.execute(select(BackgroundJob).order_by(BackgroundJob.created_at.desc()).limit(40)).scalars().all()
+    return [
+        {"id": j.id, "campaign_id": j.campaign_id, "job_type": j.job_type, "stage": j.stage, "status": j.status, "attempts": j.attempts, "progress_message": j.progress_message, "error_message": j.error_message, "created_at": j.created_at}
+        for j in rows
+    ]
+
+
+@router.post("/jobs/recover")
+def trigger_job_recovery_admin(ctx: AuthContext = Depends(require_super_admin)):
+    from app.workers.tasks import recover_stalled_jobs_task
+    return recover_stalled_jobs_task(stale_minutes=20)
+
+
+@router.get("/ai-requests")
+def list_recent_ai_requests_admin(ctx: AuthContext = Depends(require_super_admin), db: Session = Depends(get_db)):
+    rows = db.execute(select(AIRequest).order_by(AIRequest.created_at.desc()).limit(40)).scalars().all()
+    return [
+        {"id": r.id, "agent_name": r.agent_name, "model_name": r.model_name, "used_fallback": r.used_fallback, "used_search_grounding": r.used_search_grounding, "status": r.status, "latency_ms": r.latency_ms, "retry_count": r.retry_count, "error_category": r.error_category, "created_at": r.created_at}
+        for r in rows
+    ]

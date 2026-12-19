@@ -3,27 +3,27 @@
 @tailwind utilities;
 
 :root {
-  --background: 210 33% 98%;
-  --foreground: 222 47% 11%;
-  --card: 0 0% 100%;
-  --card-foreground: 222 47% 11%;
-  --muted: 214 32% 95%;
-  --muted-foreground: 215 16% 45%;
-  --border: 214 24% 89%;
-  --primary: 243 75% 58%;
-  --primary-foreground: 0 0% 100%;
+  --background: 38 42% 96%;
+  --foreground: 24 18% 12%;
+  --card: 40 55% 99%;
+  --card-foreground: 24 18% 12%;
+  --muted: 35 28% 92%;
+  --muted-foreground: 28 10% 42%;
+  --border: 34 23% 86%;
+  --primary: 17 65% 46%;
+  --primary-foreground: 40 50% 98%;
 }
 
 .dark {
-  --background: 222 47% 6%;
-  --foreground: 213 31% 93%;
-  --card: 222 41% 9%;
-  --card-foreground: 213 31% 93%;
-  --muted: 222 33% 14%;
-  --muted-foreground: 215 18% 64%;
-  --border: 220 26% 18%;
-  --primary: 239 84% 67%;
-  --primary-foreground: 0 0% 100%;
+  --background: 24 14% 7%;
+  --foreground: 36 33% 93%;
+  --card: 24 13% 10%;
+  --card-foreground: 36 33% 93%;
+  --muted: 25 12% 15%;
+  --muted-foreground: 30 11% 62%;
+  --border: 26 12% 19%;
+  --primary: 18 74% 58%;
+  --primary-foreground: 24 14% 7%;
 }
 
 html {
@@ -32,8 +32,19 @@ html {
 
 body {
   background-color: hsl(var(--background));
+  background-image:
+    radial-gradient(ellipse 80% 50% at 15% -10%, rgba(217, 119, 54, 0.08), transparent 60%),
+    radial-gradient(ellipse 60% 45% at 90% 10%, rgba(180, 128, 72, 0.07), transparent 55%);
+  background-attachment: fixed;
   color: hsl(var(--foreground));
   font-feature-settings: "rlig" 1, "calt" 1;
   -webkit-font-smoothing: antialiased;
 }
+
+.dark body {
+  background-image:
+    radial-gradient(ellipse 80% 50% at 15% -10%, rgba(227, 120, 74, 0.09), transparent 60%),
+    radial-gradient(ellipse 60% 45% at 90% 10%, rgba(168, 114, 62, 0.06), transparent 55%);
+}
+
 

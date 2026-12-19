@@ -24,6 +24,9 @@ def seed_platform() -> None:
             category="gemini",
             value_json={
                 "default_model": settings.GEMINI_DEFAULT_MODEL,
+                "generation_model": settings.GEMINI_GENERATION_MODEL,
+                "evaluation_model": settings.GEMINI_EVALUATION_MODEL,
+                "research_model": settings.GEMINI_RESEARCH_MODEL,
                 "fallback_model": settings.GEMINI_FALLBACK_MODEL,
                 "temperature": 0.2,
                 "max_output_tokens": 4096,
