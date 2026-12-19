@@ -6,6 +6,7 @@ import { RotateCcw, Sparkles, Wand2 } from "lucide-react";
 import { apiRequest, ApiError } from "@/lib/api";
 import type { Campaign, CampaignConfig, EmailIntegration, ResumeRecord } from "@/lib/types";
 import { AlertBanner, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Textarea } from "@/components/ui/primitives";
+import { InlineLoader } from "@/components/ui/KestrelLoader";
 import { CampaignConfigForm } from "@/components/campaigns/CampaignConfigForm";
 
 const DEFAULT_CONFIG: CampaignConfig = {
@@ -155,10 +156,10 @@ export default function NewCampaignPage() {
           )}
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button type="button" variant="outline" onClick={handleRefine} disabled={refining || prompt.trim().length < 5}>
-              <Wand2 className="h-3.5 w-3.5" />{refining ? "Refining..." : "Refine Prompt"}
+              {refining ? <InlineLoader /> : <Wand2 className="h-3.5 w-3.5" />}{refining ? "Refining..." : "Refine Prompt"}
             </Button>
             <Button type="button" onClick={handleInterpret} disabled={interpreting || prompt.trim().length < 10}>
-              <Sparkles className="h-3.5 w-3.5" />{interpreting ? "Interpreting..." : "Interpret Brief"}
+              {interpreting ? <InlineLoader /> : <Sparkles className="h-3.5 w-3.5" />}{interpreting ? "Interpreting..." : "Interpret Brief"}
             </Button>
           </div>
         </CardContent>

@@ -6,6 +6,7 @@ import { ArrowUpRight, Pause, Play, Plus, XCircle } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import type { Campaign } from "@/lib/types";
 import { Button, Card, CardContent, CardHeader, CardTitle, EmptyState, StatusBadge } from "@/components/ui/primitives";
+import { KestrelLoader } from "@/components/ui/KestrelLoader";
 
 export default function CampaignsListPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -39,7 +40,7 @@ export default function CampaignsListPage() {
       </div>
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">Loading campaigns...</p>
+        <KestrelLoader label="Loading campaigns..." />
       ) : campaigns.length === 0 ? (
         <EmptyState
           title="No campaigns created"

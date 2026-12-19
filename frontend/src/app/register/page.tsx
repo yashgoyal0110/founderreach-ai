@@ -1,85 +1,28 @@
-"use client";
-
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
-import { Sparkles } from "lucide-react";
-import { useAuth } from "@/lib/auth-context";
-import { ApiError } from "@/lib/api";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from "@/components/ui/primitives";
+import { Compass, Lock } from "lucide-react";
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/primitives";
 
-const schema = z.object({
-  full_name: z.string().min(2, "Enter your full name"),
-  email: z.string().email("Enter a valid email address"),
-  password: z.string().min(8, "Password must be at least 8 characters"),
-  workspace_name: z.string().optional(),
-});
-type FormValues = z.infer<typeof schema>;
-
-export default function RegisterPage() {
-  const router = useRouter();
-  const { register: registerUser } = useAuth();
-  const [serverError, setServerError] = useState("");
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<FormValues>({
-    resolver: zodResolver(schema),
-  });
-
-  const onSubmit = async (values: FormValues) => {
-    setServerError("");
-    try {
-      await registerUser(values);
-      router.push("/onboarding");
-    } catch (err) {
-      setServerError(err instanceof ApiError ? err.detail : "Registration failed");
-    }
-  };
-
+export default function RegisterDisabledPage() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/30 p-4">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <div className="flex items-center gap-2 text-primary mb-2">
-            <Sparkles className="h-5 w-5" />
-            <span className="text-sm font-semibold">FounderReach AI</span>
+    <div className="flex min-h-screen items-center justify-center p-4">
+      <Card className="w-full max-w-md text-center">
+        <CardHeader className="items-center">
+          <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#C2572B] to-[#E3834A] text-white shadow-sm">
+            <Compass className="h-5 w-5" />
           </div>
-          <CardTitle>Create your isolated workspace</CardTitle>
-          <CardDescription>Register to upload your resume, connect email, and launch research campaigns.</CardDescription>
+          <CardTitle className="text-lg">Kestrel is Invite-Only</CardTitle>
+          <CardDescription>
+            Public signup is currently disabled. Ask your administrator to add your account in the Super Admin Console.
+          </CardDescription>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            {serverError && <div className="rounded-md bg-red-500/10 p-3 text-xs text-red-600">{serverError}</div>}
-            <div>
-              <label className="text-xs font-medium">Full Name</label>
-              <Input {...register("full_name")} placeholder="Alex Rivera" className="mt-1" />
-              {errors.full_name && <p className="mt-1 text-xs text-red-500">{errors.full_name.message}</p>}
-            </div>
-            <div>
-              <label className="text-xs font-medium">Email Address</label>
-              <Input {...register("email")} type="email" placeholder="alex@example.com" className="mt-1" />
-              {errors.email && <p className="mt-1 text-xs text-red-500">{errors.email.message}</p>}
-            </div>
-            <div>
-              <label className="text-xs font-medium">Password</label>
-              <Input {...register("password")} type="password" placeholder="Minimum 8 characters" className="mt-1" />
-              {errors.password && <p className="mt-1 text-xs text-red-500">{errors.password.message}</p>}
-            </div>
-            <div>
-              <label className="text-xs font-medium">Workspace Name (optional)</label>
-              <Input {...register("workspace_name")} placeholder="Summer 2026 Search" className="mt-1" />
-            </div>
-            <Button type="submit" disabled={isSubmitting} className="w-full">
-              {isSubmitting ? "Creating workspace..." : "Create Account"}
-            </Button>
-          </form>
-          <p className="mt-4 text-center text-xs text-muted-foreground">
-            Already have an account?{" "}
-            <Link href="/login" className="font-medium text-primary hover:underline">
-              Sign in
-            </Link>
-          </p>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+            <Lock className="h-3.5 w-3.5 text-primary" />
+            <span>Already have credentials from an admin? Sign in below.</span>
+          </div>
+          <Link href="/login" className="block">
+            <Button className="w-full">Go to Sign In</Button>
+          </Link>
         </CardContent>
       </Card>
     </div>

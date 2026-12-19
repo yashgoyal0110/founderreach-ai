@@ -14,9 +14,10 @@ class Settings(BaseSettings):
     )
 
     # Application
-    APP_NAME: str = "FounderReach AI"
+    APP_NAME: str = "Kestrel"
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
+    ALLOW_PUBLIC_REGISTRATION: bool = False
     API_V1_PREFIX: str = "/api/v1"
     BACKEND_URL: str = "http://localhost:8000"
     FRONTEND_URL: str = "http://localhost:3000"

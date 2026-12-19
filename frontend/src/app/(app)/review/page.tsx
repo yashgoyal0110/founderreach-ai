@@ -4,10 +4,12 @@ import { useEffect, useState } from "react";
 import { apiRequest, ApiError } from "@/lib/api";
 import type { EmailDraftItem } from "@/lib/types";
 import { AlertBanner, Card, CardContent, CardHeader, CardTitle, EmptyState, StatusBadge } from "@/components/ui/primitives";
+import { KestrelLoader } from "@/components/ui/KestrelLoader";
 import { DraftDetailPane } from "@/components/review/DraftDetailPane";
 
 export default function EmailReviewPage() {
   const [drafts, setDrafts] = useState<EmailDraftItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -29,7 +31,7 @@ export default function EmailReviewPage() {
   };
 
   useEffect(() => {
-    load().catch(() => {});
+    load().catch(() => {}).finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -57,7 +59,9 @@ export default function EmailReviewPage() {
       {error && <AlertBanner tone="red" title="Action Blocked" message={error} />}
       {notice && <AlertBanner tone="green" title="Done" message={notice} />}
 
-      {drafts.length === 0 ? (
+      {loading ? (
+        <KestrelLoader label="Loading outreach drafts..." />
+      ) : drafts.length === 0 ? (
         <EmptyState title="No drafts awaiting review" description="Launch a campaign to generate audited, personalized outreach drafts." />
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">

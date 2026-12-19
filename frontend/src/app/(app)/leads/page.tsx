@@ -5,19 +5,22 @@ import { Search } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import type { LeadSummary } from "@/lib/types";
 import { Card, CardContent, EmptyState, Input, StatusBadge } from "@/components/ui/primitives";
+import { KestrelLoader } from "@/components/ui/KestrelLoader";
 import { LeadDetailCard, type LeadDetail } from "@/components/leads/LeadDetailCard";
 
 export default function LeadsPage() {
   const [leads, setLeads] = useState<LeadSummary[]>([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [minScore, setMinScore] = useState("");
   const [detail, setDetail] = useState<LeadDetail | null>(null);
 
   useEffect(() => {
+    setLoading(true);
     const params = new URLSearchParams();
     if (search.trim()) params.set("search", search.trim());
     if (minScore) params.set("min_fit_score", minScore);
-    apiRequest<LeadSummary[]>(`/leads?${params.toString()}`).then(setLeads).catch(() => {});
+    apiRequest<LeadSummary[]>(`/leads?${params.toString()}`).then(setLeads).catch(() => {}).finally(() => setLoading(false));
   }, [search, minScore]);
 
   return (
@@ -36,7 +39,9 @@ export default function LeadsPage() {
         </div>
       </div>
 
-      {leads.length === 0 ? (
+      {loading ? (
+        <KestrelLoader label="Loading researched leads..." />
+      ) : leads.length === 0 ? (
         <EmptyState title="No leads discovered yet" description="Launch a campaign to discover and research startups matching your profile." />
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">

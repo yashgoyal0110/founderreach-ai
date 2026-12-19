@@ -1,17 +1,21 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+import re
+import secrets
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, require_super_admin
 from app.core.database import get_db
-from app.models.auth import User
+from app.core.security import hash_password
+from app.models.auth import Membership, User, Workspace
 from app.models.campaign import Campaign
 from app.models.delivery import SentEmail
 from app.models.job import BackgroundJob
 from app.models.platform import AIRequest, AIUsage, AuditLog, PromptVersion
 from app.schemas.admin import (
+    AdminCreateUserRequest,
     AdminGeminiSettingsUpdate,
     AdminResearchSettingsUpdate,
     AdminUserStatusUpdate,
@@ -115,6 +119,55 @@ def update_writing_policy(payload: AdminWritingPolicyUpdate, ctx: AuthContext = 
     record_audit_log(db, action="admin.writing_policy_updated", resource_type="prompt_version", resource_id=pv.id, actor_user_id=ctx.user.id, details={"version": pv.version_number})
     db.commit()
     return get_active_writing_policy(db)
+
+
+@router.post("/users", response_model=AdminUserSummary, status_code=status.HTTP_201_CREATED)
+def create_user_by_admin(
+    payload: AdminCreateUserRequest,
+    ctx: AuthContext = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    email = payload.email.strip().lower()
+    existing = db.execute(select(User).where(func.lower(User.email) == email)).scalar_one_or_none()
+    if existing:
+        raise HTTPException(status_code=409, detail="A user with this email already exists.")
+
+    name = (payload.full_name or email.split("@")[0].replace(".", " ").title()).strip() or "Workspace User"
+    user = User(
+        email=email,
+        full_name=name,
+        password_hash=hash_password(payload.password),
+        role=payload.role,
+        is_active=True,
+        is_verified=True,
+        daily_send_limit=payload.daily_send_limit,
+    )
+    db.add(user)
+    db.flush()
+
+    ws_name = (payload.workspace_name or f"{name}'s Workspace").strip()
+    slug_base = re.sub(r"[^a-z0-9]+", "-", ws_name.lower()).strip("-")[:60] or "workspace"
+    ws = Workspace(name=ws_name, slug=f"{slug_base}-{secrets.token_hex(4)}", owner_user_id=user.id)
+    db.add(ws)
+    db.flush()
+    db.add(Membership(user_id=user.id, workspace_id=ws.id, role="owner"))
+
+    record_audit_log(
+        db,
+        action="admin.user_created",
+        resource_type="user",
+        resource_id=user.id,
+        workspace_id=ws.id,
+        actor_user_id=ctx.user.id,
+        details={"email": email, "role": payload.role},
+    )
+    db.commit()
+    return AdminUserSummary(
+        id=user.id, email=user.email, full_name=user.full_name, role=user.role,
+        is_active=user.is_active, daily_send_limit=user.daily_send_limit,
+        campaign_count=0, sent_email_count=0, total_tokens_used=0,
+        created_at=user.created_at, last_login_at=user.last_login_at,
+    )
 
 
 @router.get("/users", response_model=list[AdminUserSummary])

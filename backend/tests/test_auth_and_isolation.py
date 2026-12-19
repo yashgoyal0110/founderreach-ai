@@ -133,3 +133,32 @@ def test_rbac_and_admin_privacy_boundary(client, db_session):
     assert len(users_resp.json()) >= 2
     assert "raw_extracted_text" not in users_resp.text
     assert "encrypted_access_token" not in users_resp.text
+
+
+def test_public_signup_blocked_when_disabled_and_admin_creates_user(client, db_session, monkeypatch):
+    from app.core.config import get_settings
+
+    admin = create_super_admin(db_session, client)
+    admin_hdr = auth_headers(admin["access_token"])
+
+    # Disable public registration -> /auth/register returns 403
+    monkeypatch.setattr(get_settings(), "ALLOW_PUBLIC_REGISTRATION", False)
+    blocked = client.post("/api/v1/auth/register", json={"email": "blocked@example.com", "password": "Password123!", "full_name": "Blocked User"})
+    assert blocked.status_code == 403
+
+    # Admin creates user directly
+    created = client.post(
+        "/api/v1/admin/users",
+        json={"email": "invited@example.com", "password": "UserPass123!", "full_name": "Invited Builder", "role": "user", "daily_send_limit": 25},
+        headers=admin_hdr,
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["email"] == "invited@example.com"
+
+    # Newly added user logs in and accesses their isolated workspace
+    client.cookies.clear()
+    logged = client.post("/api/v1/auth/login", json={"email": "invited@example.com", "password": "UserPass123!"})
+    assert logged.status_code == 200
+    uhdr = auth_headers(logged.json()["access_token"])
+    assert client.get("/api/v1/auth/me", headers=uhdr).json()["full_name"] == "Invited Builder"
+    assert client.get("/api/v1/analytics/overview", headers=uhdr).status_code == 200

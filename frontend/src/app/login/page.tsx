@@ -1,12 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Sparkles } from "lucide-react";
+import { Compass } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { apiRequest, ApiError } from "@/lib/api";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from "@/components/ui/primitives";
+import { InlineLoader } from "@/components/ui/KestrelLoader";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -67,42 +67,42 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/30 p-4">
+    <div className="flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <div className="flex items-center gap-2 text-primary mb-2">
-            <Sparkles className="h-5 w-5" />
-            <span className="text-sm font-semibold">FounderReach AI</span>
+          <div className="flex items-center gap-2.5 mb-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#C2572B] to-[#E3834A] text-white shadow-sm">
+              <Compass className="h-4 w-4" />
+            </div>
+            <span className="text-sm font-semibold tracking-tight">Kestrel</span>
           </div>
-          <CardTitle>{resetMode ? "Reset Password" : "Sign in to your workspace"}</CardTitle>
+          <CardTitle className="text-lg">{resetMode ? "Reset Password" : "Sign in to your workspace"}</CardTitle>
           <CardDescription>
-            {resetMode ? "Request a reset token and set a new password." : "Enter your credentials to continue."}
+            {resetMode ? "Request a reset token and set a new password." : "Enter the email and password provided by your administrator."}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {error && <div className="mb-4 rounded-md bg-red-500/10 p-3 text-xs text-red-600">{error}</div>}
-          {resetMsg && <div className="mb-4 rounded-md bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300 break-all">{resetMsg}</div>}
+          {error && <div className="mb-4 rounded-lg bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300">{error}</div>}
+          {resetMsg && <div className="mb-4 rounded-lg bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300 break-all">{resetMsg}</div>}
 
           {!resetMode ? (
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
-                <label className="text-xs font-medium">Email</label>
+                <label className="text-xs font-medium text-muted-foreground">Email</label>
                 <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="mt-1" />
               </div>
               <div>
-                <label className="text-xs font-medium">Password</label>
+                <label className="text-xs font-medium text-muted-foreground">Password</label>
                 <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required className="mt-1" />
               </div>
               <Button type="submit" disabled={busy} className="w-full">
-                {busy ? "Signing in..." : "Sign In"}
+                {busy ? <><InlineLoader /> Signing in...</> : "Sign In"}
               </Button>
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <button type="button" onClick={() => setResetMode(true)} className="hover:text-primary">
                   Forgot password?
                 </button>
-                <Link href="/register" className="text-primary hover:underline">
-                  Create account
-                </Link>
+                <span>Invite-only access</span>
               </div>
             </form>
           ) : (

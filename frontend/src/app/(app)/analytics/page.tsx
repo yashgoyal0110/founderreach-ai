@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import type { AnalyticsOverview } from "@/lib/types";
 import { Card, CardContent, CardHeader, CardTitle, EmptyState, StatusBadge } from "@/components/ui/primitives";
+import { KestrelLoader } from "@/components/ui/KestrelLoader";
 
 export default function AnalyticsPage() {
   const [data, setData] = useState<AnalyticsOverview | null>(null);
@@ -12,7 +13,7 @@ export default function AnalyticsPage() {
     apiRequest<AnalyticsOverview>("/analytics/overview").then(setData).catch(() => {});
   }, []);
 
-  if (!data) return <p className="text-sm text-muted-foreground">Loading analytics...</p>;
+  if (!data) return <KestrelLoader label="Loading analytics..." />;
 
   return (
     <div className="space-y-6">

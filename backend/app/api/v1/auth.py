@@ -55,6 +55,11 @@ def _to_user_resp(user: User, ws: Workspace) -> UserResponse:
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    if not get_settings().ALLOW_PUBLIC_REGISTRATION:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public signup is disabled. Please ask an administrator to create your account.",
+        )
     email = payload.email.strip().lower()
     if db.execute(select(User).where(func.lower(User.email) == email)).scalar_one_or_none():
         raise HTTPException(status_code=409, detail="An account with this email already exists.")

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 
 class AdminGeminiSettingsUpdate(BaseModel):
@@ -37,6 +37,15 @@ class AdminWritingPolicyUpdate(BaseModel):
     min_style_score: float = Field(default=75.0, ge=0, le=100)
     max_regeneration_attempts: int = Field(default=2, ge=1, le=3)
     change_notes: str = Field(default="Updated writing policy", max_length=500)
+
+
+class AdminCreateUserRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str | None = Field(default=None, max_length=200)
+    role: str = Field(default="user", pattern="^(user|super_admin)$")
+    daily_send_limit: int = Field(default=20, ge=1, le=200)
+    workspace_name: str | None = Field(default=None, max_length=200)
 
 
 class AdminUserStatusUpdate(BaseModel):

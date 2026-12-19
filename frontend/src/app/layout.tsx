@@ -4,9 +4,9 @@ import { AuthProvider } from "@/lib/auth-context";
 import { ThemeProvider } from "@/lib/theme-context";
 
 export const metadata: Metadata = {
-  title: "FounderReach AI — Multi-Tenant AI Founder Outreach Platform",
+  title: "Kestrel — Precision AI Founder Outreach",
   description:
-    "Resume-agnostic, evidence-backed AI research and personalized founder outreach powered by Google Gemini.",
+    "Resume-agnostic, evidence-backed startup research and personalized founder outreach powered by Google Gemini.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

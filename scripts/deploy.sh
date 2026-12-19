@@ -87,9 +87,10 @@ if [[ -z "$GEMINI_API_KEY" ]]; then
 fi
 
 cat > .env <<EOF
-APP_NAME="FounderReach AI"
+APP_NAME="Kestrel"
 ENVIRONMENT=production
 DEBUG=false
+ALLOW_PUBLIC_REGISTRATION=false
 API_V1_PREFIX=/api/v1
 BACKEND_URL=${BACKEND_PUBLIC_URL}
 FRONTEND_URL=${PUBLIC_URL}

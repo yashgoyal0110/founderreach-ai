@@ -5,6 +5,7 @@ import LandingPage from "@/app/page";
 import { DraftDetailPane } from "@/components/review/DraftDetailPane";
 import { ResumeProfileEditor } from "@/components/resumes/ResumeProfileEditor";
 import { TagInput } from "@/components/ui/TagInput";
+import { KestrelLoader } from "@/components/ui/KestrelLoader";
 import type { CandidateProfile, EmailDraftItem } from "@/lib/types";
 
 vi.mock("next/link", () => ({
@@ -13,12 +14,15 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-describe("FounderReach AI Frontend Core Flows", () => {
-  it("renders landing page with registration and sign-in navigation", () => {
+describe("Kestrel Frontend Core Flows", () => {
+  it("renders Kestrel invite-only landing page without public signup", () => {
     render(<LandingPage />);
     expect(screen.getByText(/Research-backed outreach to startup founders/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Create Free Workspace/i })).toHaveAttribute("href", "/register");
-    expect(screen.getByRole("link", { name: /Sign in to Workspace/i })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("link", { name: /Sign in to Kestrel/i })).toHaveAttribute("href", "/login");
+    expect(screen.queryByRole("link", { name: /Create Free Workspace/i })).not.toBeInTheDocument();
+
+    render(<KestrelLoader label="Loading Kestrel..." />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading Kestrel...");
   });
 
   it("provides unified Approve & Send and single-row Edit/Save Draft actions on Email Review", () => {

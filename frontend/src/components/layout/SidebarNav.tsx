@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  BarChart3, Building2, CheckSquare, FileText, Inbox, LayoutDashboard,
-  LogOut, Mail, Rocket, Send, Settings, Shield, Sparkles,
+  BarChart3, Building2, CheckSquare, Compass, FileText, Inbox, LayoutDashboard,
+  LogOut, Mail, Rocket, Send, Settings, Shield,
 } from "lucide-react";
 import type { User } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -50,11 +50,11 @@ export function SidebarNav({
   return (
     <>
       <div className="flex h-14 items-center gap-2.5 border-b border-border/70 px-4">
-        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
-          <Sparkles className="h-3.5 w-3.5" />
+        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#C2572B] to-[#E3834A] text-white shadow-sm">
+          <Compass className="h-3.5 w-3.5" />
         </div>
         <div className="min-w-0">
-          <div className="text-sm font-semibold tracking-tight leading-none">FounderReach</div>
+          <div className="text-sm font-semibold tracking-tight leading-none">Kestrel</div>
           <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{user?.workspace_name}</div>
         </div>
       </div>

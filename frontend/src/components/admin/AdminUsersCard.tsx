@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { apiRequest } from "@/lib/api";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input } from "@/components/ui/primitives";
+import { AdminAddUserCard } from "@/components/admin/AdminAddUserCard";
 
 export interface AdminUser {
   id: string;
@@ -30,7 +31,9 @@ export function AdminUsersCard({ users, onReload }: { users: AdminUser[]; onRelo
   };
 
   return (
-    <Card>
+    <div className="space-y-5">
+      <AdminAddUserCard onCreated={onReload} />
+      <Card>
       <CardHeader><CardTitle>Users & Full Access Controls ({users.length})</CardTitle></CardHeader>
       <CardContent className="overflow-x-auto">
         <table className="w-full text-sm">
@@ -90,5 +93,6 @@ export function AdminUsersCard({ users, onReload }: { users: AdminUser[]; onRelo
         </table>
       </CardContent>
     </Card>
+    </div>
   );
 }

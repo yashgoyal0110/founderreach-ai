@@ -12,6 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 os.environ["ENVIRONMENT"] = "development"
+os.environ["ALLOW_PUBLIC_REGISTRATION"] = "true"
 os.environ["STORAGE_BACKEND"] = "local"
 os.environ["LOCAL_STORAGE_PATH"] = tempfile.mkdtemp(prefix="outreach_test_storage_")
 os.environ["RATE_LIMIT_REQUESTS_PER_MINUTE"] = "10000"

@@ -7,6 +7,7 @@ import { Pause, Play, RefreshCw, XCircle } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import type { Campaign } from "@/lib/types";
 import { AlertBanner, Badge, Button, Card, CardContent, CardHeader, CardTitle, StatusBadge } from "@/components/ui/primitives";
+import { InlineLoader, KestrelLoader } from "@/components/ui/KestrelLoader";
 
 interface JobLog {
   id: string;
@@ -58,7 +59,7 @@ export default function CampaignDetailPage() {
     }
   };
 
-  if (!campaign) return <div className="text-sm text-muted-foreground">{error || "Loading campaign..."}</div>;
+  if (!campaign) return error ? <AlertBanner tone="red" title="Error" message={error} /> : <KestrelLoader label="Loading campaign pipeline..." />;
 
   return (
     <div className="space-y-6">
@@ -116,7 +117,7 @@ export default function CampaignDetailPage() {
                 }
               }}
             >
-              {enriching ? "Finding Emails & Formatting..." : "Find Missing Emails & Format Drafts"}
+              {enriching ? <><InlineLoader /> Finding Emails & Formatting...</> : "Find Missing Emails & Format Drafts"}
             </Button>
           </div>
         </CardContent>

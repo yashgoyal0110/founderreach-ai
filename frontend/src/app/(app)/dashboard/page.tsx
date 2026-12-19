@@ -6,6 +6,7 @@ import { ArrowUpRight, Building2, CheckSquare, Inbox, MailCheck, Rocket, Send, T
 import { apiRequest, fetchHealthStatus } from "@/lib/api";
 import type { AnalyticsOverview, Campaign } from "@/lib/types";
 import { AlertBanner, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, StatusBadge } from "@/components/ui/primitives";
+import { KestrelLoader } from "@/components/ui/KestrelLoader";
 
 export default function DashboardPage() {
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
@@ -27,7 +28,7 @@ export default function DashboardPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading) return <div className="text-sm text-muted-foreground">Loading overview...</div>;
+  if (loading) return <KestrelLoader label="Loading workspace overview..." />;
 
   const metrics = [
     { label: "Total Campaigns", value: overview?.total_campaigns ?? 0, icon: Rocket },

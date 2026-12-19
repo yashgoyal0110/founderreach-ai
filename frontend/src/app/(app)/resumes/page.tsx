@@ -5,11 +5,13 @@ import { Upload } from "lucide-react";
 import { apiRequest, ApiError } from "@/lib/api";
 import type { CandidateProfile, ResumeRecord } from "@/lib/types";
 import { AlertBanner, EmptyState } from "@/components/ui/primitives";
+import { InlineLoader, KestrelLoader } from "@/components/ui/KestrelLoader";
 import { ResumeProfileEditor } from "@/components/resumes/ResumeProfileEditor";
 import { ResumeVersionList } from "@/components/resumes/ResumeVersionList";
 
 export default function ResumesPage() {
   const [resumes, setResumes] = useState<ResumeRecord[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -32,7 +34,7 @@ export default function ResumesPage() {
   };
 
   useEffect(() => {
-    load().catch(() => {});
+    load().catch(() => {}).finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -84,14 +86,16 @@ export default function ResumesPage() {
           <p className="text-sm text-muted-foreground">Upload PDF or DOCX resumes, review extracted fields, and maintain versions.</p>
         </div>
         <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90">
-          <Upload className="h-4 w-4" />{uploading ? "Parsing..." : "Upload PDF / DOCX"}
+          {uploading ? <InlineLoader /> : <Upload className="h-4 w-4" />}{uploading ? "Parsing..." : "Upload PDF / DOCX"}
           <input type="file" accept=".pdf,.docx" onChange={handleUpload} disabled={uploading} className="hidden" />
         </label>
       </div>
       {error && <AlertBanner tone="red" title="Error" message={error} />}
       {notice && <AlertBanner tone="green" title="Success" message={notice} />}
       {selected?.parse_error && <AlertBanner tone="amber" title={`Status: ${selected.parse_status}`} message={selected.parse_error} />}
-      {resumes.length === 0 ? (
+      {loading ? (
+        <KestrelLoader label="Loading resumes..." />
+      ) : resumes.length === 0 ? (
         <EmptyState title="No resumes uploaded" description="Upload a PDF or DOCX resume to extract your structured candidate profile." />
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">

@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { AppShell } from "@/components/layout/AppShell";
+import { KestrelLoader } from "@/components/ui/KestrelLoader";
 
 export default function AuthenticatedLayout({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -16,11 +17,7 @@ export default function AuthenticatedLayout({ children }: { children: React.Reac
   }, [loading, user, router]);
 
   if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
-        Loading workspace...
-      </div>
-    );
+    return <KestrelLoader fullScreen size="lg" label="Opening Kestrel workspace..." />;
   }
   if (!user) return null;
 

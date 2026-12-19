@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { apiRequest, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { AlertBanner, Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
+import { KestrelLoader } from "@/components/ui/KestrelLoader";
 import { AdminGeminiCard, type GeminiCfg } from "@/components/admin/AdminGeminiCard";
 import { AdminPolicyCard, type WritingPolicyState } from "@/components/admin/AdminPolicyCard";
 import { AdminUsersCard, type AdminUser } from "@/components/admin/AdminUsersCard";
@@ -26,6 +27,7 @@ export default function AdminDashboardPage() {
   const [aiRequests, setAiRequests] = useState<AdminAIRequestRow[]>([]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
   const load = async () => {
     try {
@@ -43,11 +45,14 @@ export default function AdminDashboardPage() {
       setMetrics(m); setUsers(u); setCampaigns(c); setJobs(j); setAiRequests(r);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Admin data unavailable");
+    } finally {
+      setLoading(false);
     }
   };
 
   useEffect(() => { if (user?.role === "super_admin") load(); }, [user]);
   if (user?.role !== "super_admin") return <AlertBanner tone="red" title="Access Denied" message="Super Admin privileges required." />;
+  if (loading && !metrics) return <KestrelLoader label="Loading Kestrel Admin Console..." />;
 
   return (
     <div className="space-y-6">
