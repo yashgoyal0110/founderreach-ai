@@ -131,3 +131,46 @@ def test_refine_prompt_endpoint_and_admin_full_ops(client, db_session):
     assert client.get("/api/v1/admin/jobs", headers=admin_hdr).status_code == 200
     assert client.get("/api/v1/admin/ai-requests", headers=admin_hdr).status_code == 200
     assert client.get("/api/v1/admin/models", headers=admin_hdr).status_code == 200
+
+
+def test_deep_research_routing_and_markdown_structuring(db_session):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from app.schemas.ai import DiscoveryOutputSchema
+    from app.services.gemini_service import GeminiService
+    from app.services.settings_service import upsert_setting
+
+    upsert_setting(db_session, key="gemini_api_key", category="gemini", is_secret=True, secret_plaintext="AIzaTestKey1234567890")
+    upsert_setting(db_session, key="gemini_config", category="gemini", value_json={
+        "default_model": "gemini-3.8-flash",
+        "generation_model": "gemini-3.8-flash",
+        "evaluation_model": "gemini-3.5-flash",
+        "research_model": "deep-research-preview-04-2026",
+        "fallback_model": "gemini-2.5-flash",
+        "temperature": 0.2,
+        "max_output_tokens": 2048,
+        "timeout_seconds": 30,
+        "requests_per_minute_limit": 100,
+        "enable_search_grounding": True,
+        "enable_url_context": True,
+    })
+    db_session.commit()
+
+    dr_markdown = "## Discovered Robotics Startups\n1. **SynthBot** (https://synthbot.example.com) - Seed robotics startup."
+    structured_json = '{"companies": [{"name": "SynthBot", "website": "https://synthbot.example.com", "industry": "Robotics", "stage": "Seed"}]}'
+
+    fake_client = MagicMock()
+    fake_client.models.generate_content.return_value = SimpleNamespace(text=structured_json, candidates=[], usage_metadata=None)
+    svc = GeminiService()
+
+    with patch.object(svc, "_build_client", return_value=fake_client), \
+         patch("app.services.gemini_service.execute_deep_research_interaction", return_value=(dr_markdown, [{"url": "https://synthbot.example.com", "title": "SynthBot"}], {"prompt_tokens": 200, "completion_tokens": 500, "total_tokens": 700})) as dr_mock:
+        out, sources = svc.generate_structured(
+            db_session, agent_name="company_discovery_agent", operation_type="research",
+            system_instruction="find startups", user_prompt="robotics startups", response_schema=DiscoveryOutputSchema,
+        )
+    assert dr_mock.called
+    assert out.companies[0].name == "SynthBot"
+    assert sources[0]["url"] == "https://synthbot.example.com"
+    # Verify evaluation_model (gemini-3.5-flash) structured the markdown report
+    assert fake_client.models.generate_content.call_args.kwargs["model"] == "gemini-3.5-flash"

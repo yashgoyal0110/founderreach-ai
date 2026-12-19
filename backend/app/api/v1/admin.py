@@ -186,7 +186,7 @@ def platform_metrics(ctx: AuthContext = Depends(require_super_admin), db: Sessio
 @router.get("/models")
 def list_available_gemini_models(ctx: AuthContext = Depends(require_super_admin), db: Session = Depends(get_db)):
     cfg = get_gemini_runtime_config(db)
-    recommended = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.1-pro-preview", "gemini-2.5-flash", "gemini-2.5-pro"]
+    recommended = ["deep-research-preview-04-2026", "deep-research-max-preview-04-2026", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.1-pro-preview", "gemini-2.5-flash", "gemini-2.5-pro"]
     if not cfg["api_key_configured"]:
         return {"models": recommended, "source": "defaults"}
     try:
@@ -195,7 +195,8 @@ def list_available_gemini_models(ctx: AuthContext = Depends(require_super_admin)
         names = sorted({
             m.name.removeprefix("models/")
             for m in client.models.list()
-            if "gemini" in m.name.lower() and not any(x in m.name.lower() for x in ("embedding", "tts", "image", "audio", "transcribe", "live", "computer-use"))
+            if ("gemini" in m.name.lower() or "deep-research" in m.name.lower())
+            and not any(x in m.name.lower() for x in ("embedding", "tts", "image", "audio", "transcribe", "live", "computer-use"))
         })
         return {"models": names or recommended, "source": "google_api"}
     except Exception:

@@ -154,6 +154,7 @@ def enrich_contact_email(
     workspace_id: str,
     user_id: str,
     campaign_id: str,
+    allow_deep_research: bool = False,
 ) -> dict[str, Any]:
     """
     4-stage public email discovery:
@@ -192,7 +193,7 @@ def enrich_contact_email(
             system_instruction=sys_prompt, user_prompt=usr_prompt,
             response_schema=_PersonEmailLookupSchema,
             workspace_id=workspace_id, user_id=user_id, campaign_id=campaign_id,
-            use_search_grounding=True, temperature=0.0,
+            use_search_grounding=True, temperature=0.0, allow_deep_research=allow_deep_research,
         )
         src = lookup.source_url or (grounding[0]["url"] if grounding else "")
         if lookup.is_direct_public_match and _is_valid_outreach_email(lookup.email) and src.startswith(("http://", "https://")):

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.logging import get_logger, request_id_ctx
 from app.core.rate_limit import rate_limiter
 from app.models.platform import AIRequest, AIUsage
+from app.services.deep_research import execute_deep_research_interaction, is_deep_research_model
 from app.services.settings_service import get_gemini_runtime_config
 
 logger = get_logger(__name__)
@@ -194,6 +195,7 @@ class GeminiService:
         use_url_context: bool = False,
         tools: list[Any] | None = None,
         temperature: float | None = None,
+        allow_deep_research: bool = True,
     ) -> tuple[T, list[dict[str, str]]]:
         cfg = get_gemini_runtime_config(db)
         if not cfg["api_key_configured"]:
@@ -214,13 +216,15 @@ class GeminiService:
             primary_model = cfg["default_model"]
 
         # If caller explicitly configured a custom default_model (e.g. unit tests / admin override without role keys)
-        if cfg["default_model"] not in ("gemini-3.8-flash", "gemini-2.5-flash") and cfg.get("generation_model") == "gemini-3.8-flash" and cfg.get("evaluation_model") == "gemini-3.5-flash" and cfg.get("research_model") == "gemini-2.5-flash":
+        if cfg["default_model"] not in ("gemini-3.8-flash", "gemini-2.5-flash") and cfg.get("generation_model") == "gemini-3.8-flash" and cfg.get("evaluation_model") == "gemini-3.5-flash" and cfg.get("research_model") in ("gemini-2.5-flash", "deep-research-preview-04-2026"):
             primary_model = cfg["default_model"]
 
         models = [primary_model]
         for candidate in (cfg["fallback_model"], cfg["default_model"]):
             if candidate and candidate not in models:
                 models.append(candidate)
+        if not allow_deep_research:
+            models = [m for m in models if not is_deep_research_model(m)] or [cfg["fallback_model"] or "gemini-2.5-flash"]
 
         client = self._build_client(cfg["api_key"], cfg["timeout_seconds"])
         prompt_body, gen_cfg, want_search = self._build_gen_config(
@@ -237,6 +241,56 @@ class GeminiService:
         last_err: Exception | None = None
         for idx, model_name in enumerate(models):
             used_fb = idx > 0
+            if is_deep_research_model(model_name):
+                t0 = time.perf_counter()
+                try:
+                    full_prompt = f"{system_instruction}\n\n{user_prompt}\n\nInclude exact source URLs for every factual claim, company website, founder, and contact email."
+                    report_text, dr_sources, dr_usage = execute_deep_research_interaction(
+                        api_key=cfg["api_key"],
+                        agent_model=model_name,
+                        prompt=full_prompt,
+                        timeout_seconds=max(180, cfg["timeout_seconds"] * 4),
+                    )
+                    latency = int((time.perf_counter() - t0) * 1000)
+                    self._record_telemetry(
+                        db, workspace_id=workspace_id, user_id=user_id, campaign_id=campaign_id,
+                        agent_name=agent_name, operation_type=operation_type, model_name=model_name,
+                        used_fallback=used_fb, used_search_grounding=True, status="success",
+                        latency_ms=latency, retry_count=0,
+                        prompt_tokens=dr_usage["prompt_tokens"],
+                        completion_tokens=dr_usage["completion_tokens"],
+                        total_tokens=dr_usage["total_tokens"],
+                    )
+                    try:
+                        return response_schema.model_validate(_extract_json_payload(report_text)), dr_sources
+                    except Exception:
+                        # Structure Deep Research's cited Markdown report using evaluation_model (gemini-3.5-flash)
+                        struct_model = cfg.get("evaluation_model") or cfg["fallback_model"] or "gemini-3.5-flash"
+                        if is_deep_research_model(struct_model):
+                            struct_model = "gemini-3.5-flash"
+                        struct_cfg = types.GenerateContentConfig(
+                            system_instruction="Convert the Deep Research report strictly into the requested JSON schema. Preserve all exact source URLs and never invent facts absent from the report.",
+                            response_mime_type="application/json",
+                            response_schema=response_schema,
+                            temperature=0.0,
+                            max_output_tokens=cfg["max_output_tokens"],
+                        )
+                        s_resp = client.models.generate_content(
+                            model=struct_model,
+                            contents=f"Deep Research Report:\n{report_text[:28000]}\n\nDiscovered Source URLs:\n{json.dumps(dr_sources[:30])}",
+                            config=struct_cfg,
+                        )
+                        return response_schema.model_validate(_extract_json_payload(getattr(s_resp, "text", None) or "")), dr_sources
+                except Exception as exc:
+                    last_err = exc
+                    self._record_telemetry(
+                        db, workspace_id=workspace_id, user_id=user_id, campaign_id=campaign_id,
+                        agent_name=agent_name, operation_type=operation_type, model_name=model_name,
+                        used_fallback=used_fb, used_search_grounding=True, status="error",
+                        latency_ms=int((time.perf_counter() - t0) * 1000), retry_count=0,
+                        error_category="deep_research_error", sanitized_error=str(exc)[:400],
+                    )
+                    continue
             for attempt in range(3):
                 t0 = time.perf_counter()
                 try:
