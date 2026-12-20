@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import re
 import secrets
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -9,12 +10,13 @@ from sqlalchemy.orm import Session
 from app.api.deps import AuthContext, require_super_admin
 from app.core.database import get_db
 from app.core.security import hash_password
-from app.models.auth import Membership, User, Workspace
+from app.models.auth import Membership, PasswordResetToken, User, Workspace
 from app.models.campaign import Campaign
 from app.models.delivery import SentEmail
 from app.models.job import BackgroundJob
 from app.models.platform import AIRequest, AIUsage, AuditLog, PromptVersion
 from app.schemas.admin import (
+    AdminChangePasswordRequest,
     AdminCreateUserRequest,
     AdminGeminiSettingsUpdate,
     AdminResearchSettingsUpdate,
@@ -206,6 +208,37 @@ def update_user_status(user_id: str, payload: AdminUserStatusUpdate, ctx: AuthCo
     record_audit_log(db, action="admin.user_updated", resource_type="user", resource_id=user.id, actor_user_id=ctx.user.id, details=payload.model_dump(exclude_none=True))
     db.commit()
     return {"id": user.id, "email": user.email, "role": user.role, "is_active": user.is_active, "daily_send_limit": user.daily_send_limit}
+
+
+@router.post("/users/{user_id}/password")
+def change_user_password_by_admin(
+    user_id: str,
+    payload: AdminChangePasswordRequest,
+    ctx: AuthContext = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.execute(select(User).where(User.id == user_id, User.deleted_at.is_(None))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+
+    user.password_hash = hash_password(payload.new_password)
+    now = datetime.now(timezone.utc)
+    open_resets = db.execute(
+        select(PasswordResetToken).where(PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None))
+    ).scalars().all()
+    for token in open_resets:
+        token.used_at = now
+
+    record_audit_log(
+        db,
+        action="admin.user_password_changed",
+        resource_type="user",
+        resource_id=user.id,
+        actor_user_id=ctx.user.id,
+        details={"target_email": user.email, "self_change": user.id == ctx.user.id},
+    )
+    db.commit()
+    return {"status": "password_updated", "id": user.id, "email": user.email}
 
 
 @router.get("/metrics")

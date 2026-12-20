@@ -54,6 +54,10 @@ class AdminUserStatusUpdate(BaseModel):
     daily_send_limit: int | None = Field(default=None, ge=1, le=200)
 
 
+class AdminChangePasswordRequest(BaseModel):
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 class AdminUserSummary(BaseModel):
     id: str
     email: str

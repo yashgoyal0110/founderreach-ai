@@ -1,7 +1,8 @@
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import LandingPage from "@/app/page";
+import { AdminUsersCard } from "@/components/admin/AdminUsersCard";
 import { DraftDetailPane } from "@/components/review/DraftDetailPane";
 import { ResumeProfileEditor } from "@/components/resumes/ResumeProfileEditor";
 import { TagInput } from "@/components/ui/TagInput";
@@ -87,5 +88,38 @@ describe("Kestrel Frontend Core Flows", () => {
     expect(onChange).toHaveBeenCalledWith(["India", "United States"]);
     fireEvent.click(screen.getByRole("button", { name: /Remove India/i }));
     expect(onChange).toHaveBeenCalledWith([]);
+  });
+
+  it("allows Super Admin to change a user's password inline in AdminUsersCard", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ status: "password_updated", id: "u1", email: "builder@example.com" }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <AdminUsersCard
+        users={[{
+          id: "u1", email: "builder@example.com", full_name: "Alex Builder", role: "user",
+          is_active: true, daily_send_limit: 20, campaign_count: 1, sent_email_count: 2, total_tokens_used: 500,
+        }]}
+        onReload={() => {}}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Password$/i }));
+    const pwdInput = screen.getByLabelText("New password for builder@example.com");
+    fireEvent.change(pwdInput, { target: { value: "NewSecurePass1!" } });
+    fireEvent.click(screen.getByRole("button", { name: /Update Password/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Password updated for builder@example\.com\./i)).toBeInTheDocument();
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/admin/users/u1/password"),
+      expect.objectContaining({ method: "POST" }),
+    );
+    vi.unstubAllGlobals();
   });
 });

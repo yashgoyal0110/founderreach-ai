@@ -162,3 +162,37 @@ def test_public_signup_blocked_when_disabled_and_admin_creates_user(client, db_s
     uhdr = auth_headers(logged.json()["access_token"])
     assert client.get("/api/v1/auth/me", headers=uhdr).json()["full_name"] == "Invited Builder"
     assert client.get("/api/v1/analytics/overview", headers=uhdr).status_code == 200
+
+
+def test_admin_change_user_password(client, db_session):
+    regular = register_user(client, "member@example.com", full_name="Workspace Member")
+    admin = create_super_admin(db_session, client)
+    admin_hdr = auth_headers(admin["access_token"])
+    regular_hdr = auth_headers(regular["access_token"])
+    member_id = regular["user"]["id"]
+
+    # Non-admin cannot change passwords via admin endpoint
+    forbidden = client.post(f"/api/v1/admin/users/{member_id}/password", json={"new_password": "NewStrongPass1!"}, headers=regular_hdr)
+    assert forbidden.status_code == 403
+
+    # Short password rejected
+    too_short = client.post(f"/api/v1/admin/users/{member_id}/password", json={"new_password": "short"}, headers=admin_hdr)
+    assert too_short.status_code == 422
+
+    # Super Admin changes member password
+    changed = client.post(f"/api/v1/admin/users/{member_id}/password", json={"new_password": "UpdatedPass99!"}, headers=admin_hdr)
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["status"] == "password_updated"
+    assert changed.json()["email"] == "member@example.com"
+
+    # Old password fails, new password succeeds
+    client.cookies.clear()
+    assert client.post("/api/v1/auth/login", json={"email": "member@example.com", "password": "Password123!"}).status_code == 401
+    ok = client.post("/api/v1/auth/login", json={"email": "member@example.com", "password": "UpdatedPass99!"})
+    assert ok.status_code == 200
+
+    # Super Admin can also update their own password
+    self_changed = client.post(f"/api/v1/admin/users/{admin['user']['id']}/password", json={"new_password": "AdminNewPass99!"}, headers=admin_hdr)
+    assert self_changed.status_code == 200
+    client.cookies.clear()
+    assert client.post("/api/v1/auth/login", json={"email": admin["user"]["email"], "password": "AdminNewPass99!"}).status_code == 200
