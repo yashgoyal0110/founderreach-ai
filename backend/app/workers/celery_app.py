@@ -21,6 +21,7 @@ celery_app.conf.update(
     task_acks_late=True,
     worker_prefetch_multiplier=1,
     task_reject_on_worker_lost=True,
+    broker_transport_options={"visibility_timeout": 21600},
     beat_schedule={
         "process-due-followups-every-5m": {
             "task": "app.workers.tasks.process_due_followups_task",

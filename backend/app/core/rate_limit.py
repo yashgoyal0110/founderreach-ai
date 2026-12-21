@@ -15,6 +15,7 @@ class RateLimiter:
     def __init__(self) -> None:
         self._lock = Lock()
         self._buckets: dict[str, deque[float]] = defaultdict(deque)
+        self._mem_locks: dict[str, tuple[str, float]] = {}
         self._redis: redis.Redis | None = None
         try:
             client = redis.Redis.from_url(get_settings().REDIS_URL, socket_connect_timeout=0.5, socket_timeout=0.5)
@@ -22,6 +23,61 @@ class RateLimiter:
             self._redis = client
         except Exception:
             self._redis = None
+
+    def acquire_lock(self, key: str, token: str, ttl_seconds: int = 180) -> bool:
+        if self._redis is not None:
+            try:
+                return bool(self._redis.set(f"lock:{key}", token, nx=True, ex=ttl_seconds))
+            except Exception:
+                pass
+        now = time.time()
+        with self._lock:
+            existing = self._mem_locks.get(key)
+            if existing and existing[1] > now and existing[0] != token:
+                return False
+            self._mem_locks[key] = (token, now + ttl_seconds)
+            return True
+
+    def refresh_lock(self, key: str, token: str, ttl_seconds: int = 180) -> None:
+        if self._redis is not None:
+            try:
+                rkey = f"lock:{key}"
+                cur = self._redis.get(rkey)
+                if cur is not None and cur.decode("utf-8", errors="ignore") == token:
+                    self._redis.expire(rkey, ttl_seconds)
+                return
+            except Exception:
+                pass
+        with self._lock:
+            existing = self._mem_locks.get(key)
+            if existing and existing[0] == token:
+                self._mem_locks[key] = (token, time.time() + ttl_seconds)
+
+    def release_lock(self, key: str, token: str) -> None:
+        if self._redis is not None:
+            try:
+                rkey = f"lock:{key}"
+                cur = self._redis.get(rkey)
+                if cur is not None and cur.decode("utf-8", errors="ignore") == token:
+                    self._redis.delete(rkey)
+                return
+            except Exception:
+                pass
+        with self._lock:
+            existing = self._mem_locks.get(key)
+            if existing and existing[0] == token:
+                self._mem_locks.pop(key, None)
+
+    def is_locked(self, key: str) -> bool:
+        if self._redis is not None:
+            try:
+                return bool(self._redis.exists(f"lock:{key}"))
+            except Exception:
+                pass
+        now = time.time()
+        with self._lock:
+            existing = self._mem_locks.get(key)
+            return bool(existing and existing[1] > now)
 
     def allow(self, key: str, limit: int, window_seconds: int = 60) -> tuple[bool, int]:
         """Returns (allowed, remaining)."""

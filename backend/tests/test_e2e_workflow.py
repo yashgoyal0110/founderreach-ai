@@ -95,3 +95,25 @@ def test_stalled_background_job_recovery(client, db_session):
         tasks.recover_stalled_jobs_task(stale_minutes=30)
     db_session.refresh(job)
     assert job.status == "failed"
+
+
+def test_campaign_lock_and_no_duplicate_drafts(client, db_session):
+    from app.core.rate_limit import rate_limiter
+
+    hdr, cid = _run_user_flow(client, db_session, email="dedupe@example.com", name="Dedupe Tester", company="UniqueCo", domain="uniqueco.example.com", contact_email="cto@uniqueco.example.com")
+    assert len(client.get("/api/v1/drafts", headers=hdr).json()) == 1
+
+    # While a lock is held for this campaign, a concurrent worker skips immediately
+    assert rate_limiter.acquire_lock(f"campaign_run:{cid}", "worker-1", ttl_seconds=60)
+    try:
+        res = execute_campaign_pipeline(db_session, cid)
+        assert res["status"] == "skipped_locked"
+    finally:
+        rate_limiter.release_lock(f"campaign_run:{cid}", "worker-1")
+
+    # Re-running the pipeline after lock release produces 0 duplicate drafts and 0 duplicate contacts
+    rerun = execute_campaign_pipeline(db_session, cid)
+    assert rerun["status"] == "AWAITING_APPROVAL"
+    assert rerun["drafts_created"] == 0
+    assert len(client.get("/api/v1/drafts", headers=hdr).json()) == 1
+

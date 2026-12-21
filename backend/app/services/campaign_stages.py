@@ -20,11 +20,13 @@ from app.services.sending_service import SendingGuardError, send_approved_draft
 def append_job_log(db: Session, job: BackgroundJob | None, stage: str, message: str) -> None:
     if job is None:
         return
+    now = datetime.now(timezone.utc)
     logs = list(job.logs or [])
-    logs.append({"ts": datetime.now(timezone.utc).isoformat(), "stage": stage, "message": message})
+    logs.append({"ts": now.isoformat(), "stage": stage, "message": message})
     job.logs = logs[-200:]
     job.stage = stage
     job.progress_message = message[:500]
+    job.updated_at = now
     db.flush()
 
 
@@ -42,9 +44,9 @@ def is_campaign_stopped(db: Session, campaign: Campaign, job: BackgroundJob | No
 def process_company_contacts(
     db: Session, campaign: Campaign, comp: Company, config_dict: dict,
 ) -> int:
-    existing = db.execute(select(Contact.id).where(Contact.company_id == comp.id, Contact.deleted_at.is_(None))).scalars().all()
-    if existing:
-        return len(existing)
+    existing_rows = db.execute(select(Contact).where(Contact.company_id == comp.id, Contact.deleted_at.is_(None))).scalars().all()
+    if existing_rows:
+        return len(existing_rows)
     cr = db.execute(select(CompanyResearch).where(CompanyResearch.company_id == comp.id)).scalar_one_or_none()
     contacts_out, _ = identify_decision_makers(
         db, company_name=comp.name, company_website=comp.website,
@@ -52,8 +54,16 @@ def process_company_contacts(
         target_contacts=config_dict.get("target_contacts", []),
         workspace_id=campaign.workspace_id, user_id=campaign.user_id, campaign_id=campaign.id,
     )
+    seen_names: set[str] = {
+        c.full_name.strip().lower()
+        for c in db.execute(select(Contact).where(Contact.company_id == comp.id, Contact.deleted_at.is_(None))).scalars().all()
+    }
     created = 0
     for dm in contacts_out.contacts:
+        norm_name = dm.full_name.strip().lower()
+        if not norm_name or norm_name in seen_names:
+            continue
+        seen_names.add(norm_name)
         c = Contact(
             workspace_id=campaign.workspace_id, user_id=campaign.user_id,
             campaign_id=campaign.id, company_id=comp.id,
@@ -104,14 +114,21 @@ def process_company_draft(
     db: Session, campaign: Campaign, job: BackgroundJob | None,
     comp: Company, candidate_profile: dict, config_dict: dict,
 ) -> bool:
+    # Enforce strictly at most ONE active email draft per company per campaign
+    if db.execute(
+        select(EmailDraft.id).where(
+            EmailDraft.campaign_id == campaign.id,
+            EmailDraft.company_id == comp.id,
+            EmailDraft.deleted_at.is_(None),
+        )
+    ).first():
+        return False
     contacts = db.execute(select(Contact).where(Contact.company_id == comp.id, Contact.deleted_at.is_(None))).scalars().all()
     if not contacts:
         return False
     email_rank = {"verified": 0, "unverified": 1, "unknown": 2, "missing": 3}
     contacts.sort(key=lambda c: (email_rank.get(c.email_verification_status, 3), 0 if c.email else 1))
     primary = contacts[0]
-    if db.execute(select(EmailDraft.id).where(EmailDraft.campaign_id == campaign.id, EmailDraft.contact_id == primary.id, EmailDraft.deleted_at.is_(None))).first():
-        return False
     try:
         draft = generate_and_audit_draft_for_contact(
             db, campaign=campaign, company=comp, contact=primary,

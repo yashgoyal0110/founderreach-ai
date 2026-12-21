@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.logging import campaign_id_ctx, get_logger
+from app.core.rate_limit import rate_limiter
 from app.models.campaign import Campaign, CampaignConfigModel
 from app.models.job import BackgroundJob
 from app.models.research import Company, CompanyEvidence, CompanyResearch
@@ -105,7 +106,12 @@ def _research_single_company(db: Session, campaign: Campaign, comp: Company, cfg
 
 
 def execute_campaign_pipeline(db: Session, campaign_id: str, job_id: str | None = None) -> dict:
+    import secrets
+
     token = campaign_id_ctx.set(campaign_id)
+    lock_key = f"campaign_run:{campaign_id}"
+    lock_token = f"{job_id or 'inline'}:{secrets.token_hex(8)}"
+    acquired_lock = False
     job = db.get(BackgroundJob, job_id) if job_id else None
     campaign = db.get(Campaign, campaign_id)
     if campaign is None:
@@ -115,7 +121,12 @@ def execute_campaign_pipeline(db: Session, campaign_id: str, job_id: str | None 
         # Never execute a stale/cancelled/completed job re-delivered from Redis
         if job and job.status in ("cancelled", "completed"):
             return {"status": f"skipped_{job.status}"}
-        # Prevent two concurrent workers from running the same campaign simultaneously
+        # Distributed lock guarantees strictly ONE worker runs a campaign even if the same job_id is re-delivered
+        acquired_lock = rate_limiter.acquire_lock(lock_key, lock_token, ttl_seconds=180)
+        if not acquired_lock:
+            logger.info("Skipping duplicate concurrent execution for locked campaign", extra={"extra_data": {"campaign_id": campaign_id, "job_id": job_id}})
+            return {"status": "skipped_locked"}
+        # Also guard against another active job row in DB
         active_cutoff = datetime.now(timezone.utc) - timedelta(minutes=10)
         other_running = db.execute(
             select(BackgroundJob.id).where(
@@ -152,6 +163,7 @@ def execute_campaign_pipeline(db: Session, campaign_id: str, job_id: str | None 
         companies.sort(key=lambda c: 0 if c.research_status == "researched" else 1)
 
         for idx, comp in enumerate(companies, start=1):
+            rate_limiter.refresh_lock(lock_key, lock_token, ttl_seconds=180)
             if is_campaign_stopped(db, campaign, job):
                 return {"status": campaign.status}
             try:
@@ -213,4 +225,6 @@ def execute_campaign_pipeline(db: Session, campaign_id: str, job_id: str | None 
             db.commit()
         return {"status": "FAILED", "error": str(exc)}
     finally:
+        if acquired_lock:
+            rate_limiter.release_lock(lock_key, lock_token)
         campaign_id_ctx.reset(token)

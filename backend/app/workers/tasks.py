@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from app.core.database import SessionLocal
 from app.core.logging import get_logger
+from app.core.rate_limit import rate_limiter
 from app.models.auth import User
 from app.models.campaign import Campaign
 from app.models.draft import EmailDraft
@@ -104,6 +105,8 @@ def recover_stalled_jobs_task(stale_minutes: int = 30) -> dict:
                 job.status = "cancelled"
                 job.progress_message = f"Stopped recovery because campaign is {camp.status}"
                 job.finished_at = datetime.now(timezone.utc)
+                continue
+            if job.campaign_id and rate_limiter.is_locked(f"campaign_run:{job.campaign_id}"):
                 continue
             if job.attempts < job.max_attempts and job.campaign_id:
                 job.status = "queued"
