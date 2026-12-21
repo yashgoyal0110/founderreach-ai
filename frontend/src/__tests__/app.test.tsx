@@ -7,7 +7,7 @@ import { DraftDetailPane } from "@/components/review/DraftDetailPane";
 import { ResumeProfileEditor } from "@/components/resumes/ResumeProfileEditor";
 import { TagInput } from "@/components/ui/TagInput";
 import { KestrelLoader } from "@/components/ui/KestrelLoader";
-import { filterAndSortDrafts } from "@/lib/draft-queue";
+import { filterAndSortDrafts, pickNextAwaitingDraft } from "@/lib/draft-queue";
 import type { CandidateProfile, EmailDraftItem } from "@/lib/types";
 
 vi.mock("next/link", () => ({
@@ -144,5 +144,6 @@ describe("Kestrel Frontend Core Flows", () => {
     expect(filterAndSortDrafts(mixed, "AWAITING_APPROVAL").map((d) => d.id)).toEqual(["await-new", "await-old"]);
     expect(filterAndSortDrafts(mixed, "SENT").map((d) => d.id)).toEqual(["sent"]);
     expect(filterAndSortDrafts(mixed, "REJECTED").map((d) => d.id)).toEqual(["rej"]);
+    expect(pickNextAwaitingDraft(mixed, "await-new")?.id).toBe("await-old");
   });
 });

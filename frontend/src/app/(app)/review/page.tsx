@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest, ApiError } from "@/lib/api";
 import type { EmailDraftItem } from "@/lib/types";
-import { countDraftStatuses, filterAndSortDrafts, sortDraftsForQueue, type DraftStatusFilter } from "@/lib/draft-queue";
+import { countDraftStatuses, filterAndSortDrafts, pickNextAwaitingDraft, sortDraftsForQueue, type DraftStatusFilter } from "@/lib/draft-queue";
 import { AlertBanner, Card, CardContent, CardHeader, CardTitle, EmptyState, StatusBadge } from "@/components/ui/primitives";
 import { KestrelLoader } from "@/components/ui/KestrelLoader";
+import { Toast, type ToastMessage } from "@/components/ui/Toast";
 import { DraftDetailPane } from "@/components/review/DraftDetailPane";
 
 const FILTER_OPTIONS: { id: DraftStatusFilter; label: string }[] = [
@@ -26,6 +27,13 @@ export default function EmailReviewPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const dismissToast = useCallback(() => setToast(null), []);
+
+  const showToast = (tone: "success" | "error", title: string, message: string) => {
+    setToast({ id: Date.now(), tone, title, message });
+  };
 
   const select = (d: EmailDraftItem) => {
     setSelectedId(d.id);
@@ -33,13 +41,26 @@ export default function EmailReviewPage() {
     setBody(d.body);
   };
 
-  const load = async () => {
+  const load = async (opts?: { advanceFromId?: string }) => {
     const raw = await apiRequest<EmailDraftItem[]>("/drafts");
     const sorted = sortDraftsForQueue(raw);
     setDrafts(sorted);
+
+    if (opts?.advanceFromId) {
+      const nextAwaiting = pickNextAwaitingDraft(sorted, opts.advanceFromId);
+      if (nextAwaiting) {
+        select(nextAwaiting);
+        if (typeof window !== "undefined") {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+      }
+      return sorted;
+    }
+
     const visible = filterAndSortDrafts(sorted, statusFilter);
     const match = (selectedId && visible.find((d) => d.id === selectedId)) || visible[0] || sorted[0] || null;
     if (match) select(match);
+    return sorted;
   };
 
   useEffect(() => {
@@ -58,14 +79,27 @@ export default function EmailReviewPage() {
     }
   };
 
-  const runAction = async (fn: () => Promise<unknown>, successMsg: string) => {
+  const runAction = async (
+    fn: () => Promise<unknown>,
+    successMsg: string,
+    opts?: { advanceFromId?: string; toastTitle?: string },
+  ) => {
     setBusy(true); setError(""); setNotice("");
     try {
       await fn();
-      setNotice(successMsg);
-      await load();
+      const updated = await load({ advanceFromId: opts?.advanceFromId });
+      const remainingAwaiting = updated.filter((d) => d.status === "AWAITING_APPROVAL").length;
+      const fullMsg = opts?.advanceFromId
+        ? remainingAwaiting > 0
+          ? `${successMsg} Showing next awaiting draft (${remainingAwaiting} left).`
+          : `${successMsg} All awaiting drafts have been reviewed.`
+        : successMsg;
+      setNotice(fullMsg);
+      showToast("success", opts?.toastTitle || "Success", fullMsg);
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "Action failed");
+      const msg = err instanceof ApiError ? err.detail : "Action failed";
+      setError(msg);
+      showToast("error", "Action Blocked", msg);
     } finally {
       setBusy(false);
     }
@@ -141,17 +175,25 @@ export default function EmailReviewPage() {
               onSave={() => runAction(() => apiRequest(`/drafts/${selected.id}`, { method: "PATCH", body: JSON.stringify({ subject, body }) }), "Draft saved.")}
               onReformat={() => runAction(() => apiRequest(`/drafts/${selected.id}/reformat`, { method: "POST" }), "Draft formatted with salutation, body paragraphs, and closing.")}
               onRegenerate={() => runAction(() => apiRequest(`/drafts/${selected.id}/regenerate`, { method: "POST" }), "Draft regenerated and audited.")}
-              onReject={() => runAction(() => apiRequest(`/drafts/${selected.id}/reject`, { method: "POST", body: JSON.stringify({}) }), "Draft rejected.")}
-              onApproveAndSend={() => runAction(async () => {
-                // Save any inline edits before authorizing & sending
-                if (subject !== selected.subject || body !== selected.body) {
-                  await apiRequest(`/drafts/${selected.id}`, { method: "PATCH", body: JSON.stringify({ subject, body }) });
-                }
-                if (selected.status !== "APPROVED") {
-                  await apiRequest(`/drafts/${selected.id}/approve`, { method: "POST", body: JSON.stringify({ notes: "Approved & sent from Email Review" }) });
-                }
-                await apiRequest(`/drafts/${selected.id}/send`, { method: "POST" });
-              }, "Email approved and sent through your connected inbox.")}
+              onReject={() => runAction(
+                () => apiRequest(`/drafts/${selected.id}/reject`, { method: "POST", body: JSON.stringify({}) }),
+                `Draft for ${selected.company_name} rejected.`,
+                { advanceFromId: selected.id, toastTitle: "Draft Rejected" },
+              )}
+              onApproveAndSend={() => runAction(
+                async () => {
+                  // Save any inline edits before authorizing & sending
+                  if (subject !== selected.subject || body !== selected.body) {
+                    await apiRequest(`/drafts/${selected.id}`, { method: "PATCH", body: JSON.stringify({ subject, body }) });
+                  }
+                  if (selected.status !== "APPROVED") {
+                    await apiRequest(`/drafts/${selected.id}/approve`, { method: "POST", body: JSON.stringify({ notes: "Approved & sent from Email Review" }) });
+                  }
+                  await apiRequest(`/drafts/${selected.id}/send`, { method: "POST" });
+                },
+                `Email sent to ${selected.contact_name} (${selected.company_name}).`,
+                { advanceFromId: selected.id, toastTitle: "Approved & Sent" },
+              )}
               onUpdateContactEmail={(email) => runAction(() => apiRequest(`/leads/contacts/${selected.contact_id}`, { method: "PATCH", body: JSON.stringify({ email, email_verification_status: "verified" }) }), "Recipient email updated.")}
               onEnrichContactEmail={() => runAction(async () => {
                 const res = await apiRequest<{ email: string | null; email_verification_status: string; detail: string }>(`/leads/contacts/${selected.contact_id}/enrich-email`, { method: "POST" });
@@ -161,6 +203,7 @@ export default function EmailReviewPage() {
           )}
         </div>
       )}
+      <Toast toast={toast} onClose={dismissToast} />
     </div>
   );
 }

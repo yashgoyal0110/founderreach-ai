@@ -27,6 +27,15 @@ export function filterAndSortDrafts(drafts: EmailDraftItem[], filter: DraftStatu
   return sorted.filter((d) => d.status === filter);
 }
 
+export function pickNextAwaitingDraft(drafts: EmailDraftItem[], excludeId?: string | null): EmailDraftItem | null {
+  const sorted = sortDraftsForQueue(drafts);
+  const awaiting = sorted.find((d) => d.status === "AWAITING_APPROVAL" && d.id !== excludeId);
+  if (awaiting) return awaiting;
+  const manual = sorted.find((d) => d.status === "MANUAL_REVIEW" && d.id !== excludeId);
+  if (manual) return manual;
+  return sorted.find((d) => d.id !== excludeId) || sorted[0] || null;
+}
+
 export function countDraftStatuses(drafts: EmailDraftItem[]) {
   const counts = {
     ALL: drafts.length,
