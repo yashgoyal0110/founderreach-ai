@@ -177,7 +177,7 @@ def test_deep_research_routing_and_markdown_structuring(db_session):
 
 
 def test_configurable_max_companies_per_campaign(client, db_session):
-    from tests.helpers import auth_headers, create_super_admin, register_user
+    from tests.conftest import auth_headers, create_super_admin, register_user
 
     admin = create_super_admin(db_session, client)
     admin_hdr = auth_headers(admin["access_token"])
