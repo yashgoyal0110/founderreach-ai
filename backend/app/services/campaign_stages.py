@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.auth import User
@@ -27,9 +28,15 @@ def append_job_log(db: Session, job: BackgroundJob | None, stage: str, message: 
     db.flush()
 
 
-def is_campaign_stopped(db: Session, campaign: Campaign) -> bool:
+def is_campaign_stopped(db: Session, campaign: Campaign, job: BackgroundJob | None = None) -> bool:
     db.refresh(campaign)
-    return campaign.status in ("PAUSED", "CANCELLED")
+    if campaign.status in ("PAUSED", "CANCELLED"):
+        return True
+    if job is not None:
+        db.refresh(job)
+        if job.status == "cancelled":
+            return True
+    return False
 
 
 def process_company_contacts(
@@ -87,7 +94,10 @@ def process_company_match(
         experience_evidence=m.experience_evidence, potential_contributions=m.potential_contributions,
         gaps=m.gaps, reasoning=m.reasoning,
     ))
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
 
 
 def process_company_draft(
@@ -102,11 +112,15 @@ def process_company_draft(
     primary = contacts[0]
     if db.execute(select(EmailDraft.id).where(EmailDraft.campaign_id == campaign.id, EmailDraft.contact_id == primary.id, EmailDraft.deleted_at.is_(None))).first():
         return False
-    draft = generate_and_audit_draft_for_contact(
-        db, campaign=campaign, company=comp, contact=primary,
-        candidate_profile=candidate_profile, campaign_config=config_dict,
-    )
-    db.commit()
+    try:
+        draft = generate_and_audit_draft_for_contact(
+            db, campaign=campaign, company=comp, contact=primary,
+            candidate_profile=candidate_profile, campaign_config=config_dict,
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return False
 
     if campaign.auto_send_authorized and draft.audit_passed and primary.email and primary.email_verification_status == "verified":
         actor = db.get(User, campaign.user_id)

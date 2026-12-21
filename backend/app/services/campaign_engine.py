@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.logging import campaign_id_ctx, get_logger
@@ -97,7 +98,10 @@ def _research_single_company(db: Session, campaign: Campaign, comp: Company, cfg
     comp.research_status = "researched"
     if res.summary and not comp.description:
         comp.description = res.summary
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
 
 
 def execute_campaign_pipeline(db: Session, campaign_id: str, job_id: str | None = None) -> dict:
@@ -108,6 +112,27 @@ def execute_campaign_pipeline(db: Session, campaign_id: str, job_id: str | None 
         campaign_id_ctx.reset(token)
         return {"status": "not_found"}
     try:
+        # Never execute a stale/cancelled/completed job re-delivered from Redis
+        if job and job.status in ("cancelled", "completed"):
+            return {"status": f"skipped_{job.status}"}
+        # Prevent two concurrent workers from running the same campaign simultaneously
+        active_cutoff = datetime.now(timezone.utc) - timedelta(minutes=10)
+        other_running = db.execute(
+            select(BackgroundJob.id).where(
+                BackgroundJob.campaign_id == campaign_id,
+                BackgroundJob.status == "running",
+                BackgroundJob.updated_at >= active_cutoff,
+                BackgroundJob.id != (job.id if job else ""),
+            )
+        ).first()
+        if other_running:
+            if job:
+                job.status = "cancelled"
+                job.progress_message = "Skipped duplicate concurrent worker run"
+                job.finished_at = datetime.now(timezone.utc)
+                db.commit()
+            return {"status": "skipped_duplicate_worker"}
+
         if job:
             job.status, job.started_at, job.attempts = "running", job.started_at or datetime.now(timezone.utc), job.attempts + 1
         campaign.started_at, campaign.error_message = campaign.started_at or datetime.now(timezone.utc), None
@@ -127,7 +152,7 @@ def execute_campaign_pipeline(db: Session, campaign_id: str, job_id: str | None 
         companies.sort(key=lambda c: 0 if c.research_status == "researched" else 1)
 
         for idx, comp in enumerate(companies, start=1):
-            if is_campaign_stopped(db, campaign):
+            if is_campaign_stopped(db, campaign, job):
                 return {"status": campaign.status}
             try:
                 if comp.research_status != "researched":
@@ -136,20 +161,20 @@ def execute_campaign_pipeline(db: Session, campaign_id: str, job_id: str | None 
                     db.commit()
                     _research_single_company(db, campaign, comp, cfg)
 
-                if is_campaign_stopped(db, campaign):
+                if is_campaign_stopped(db, campaign, job):
                     return {"status": campaign.status}
                 campaign.status = "CONTACT_IDENTIFICATION"
                 append_job_log(db, job, "CONTACT_IDENTIFICATION", f"[{idx}/{total_companies}] Finding contacts for {comp.name}")
                 db.commit()
                 contact_count = process_company_contacts(db, campaign, comp, cfg)
 
-                if is_campaign_stopped(db, campaign):
+                if is_campaign_stopped(db, campaign, job):
                     return {"status": campaign.status}
                 campaign.status = "MATCHING"
                 process_company_match(db, campaign, comp, profile, cfg)
 
                 if contact_count > 0:
-                    if is_campaign_stopped(db, campaign):
+                    if is_campaign_stopped(db, campaign, job):
                         return {"status": campaign.status}
                     campaign.status = "EMAIL_GENERATION"
                     append_job_log(db, job, "EMAIL_GENERATION", f"[{idx}/{total_companies}] Drafting outreach email for {comp.name}")
@@ -178,11 +203,14 @@ def execute_campaign_pipeline(db: Session, campaign_id: str, job_id: str | None 
     except Exception as exc:
         logger.exception("Campaign pipeline error")
         db.rollback()
-        if (c := db.get(Campaign, campaign_id)) and c.status not in ("PAUSED", "CANCELLED"):
-            c.status, c.error_message = "FAILED", str(exc)[:1000]
-        if job_id and (j := db.get(BackgroundJob, job_id)):
-            j.status, j.error_message, j.finished_at = "failed", str(exc)[:1000], datetime.now(timezone.utc)
-        db.commit()
+        j = db.get(BackgroundJob, job_id) if job_id else None
+        is_superseded = j is not None and j.status == "cancelled"
+        if not is_superseded:
+            if (c := db.get(Campaign, campaign_id)) and c.status not in ("PAUSED", "CANCELLED"):
+                c.status, c.error_message = "FAILED", str(exc)[:1000]
+            if j is not None:
+                j.status, j.error_message, j.finished_at = "failed", str(exc)[:1000], datetime.now(timezone.utc)
+            db.commit()
         return {"status": "FAILED", "error": str(exc)}
     finally:
         campaign_id_ctx.reset(token)

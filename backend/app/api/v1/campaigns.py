@@ -72,6 +72,18 @@ def _enqueue_campaign(db: Session, campaign: Campaign, job_type: str = "campaign
     active = db.execute(select(func.count(Campaign.id)).where(Campaign.workspace_id == campaign.workspace_id, Campaign.status.in_(ACTIVE_RUN_STATUSES), Campaign.id != campaign.id)).scalar() or 0
     if int(active) >= get_settings().MAX_CONCURRENT_CAMPAIGNS_PER_USER:
         raise HTTPException(status_code=429, detail="Concurrent campaign limit reached.")
+    # Mark any prior queued/running jobs for this same campaign as cancelled so two workers never race
+    prior = db.execute(
+        select(BackgroundJob).where(
+            BackgroundJob.campaign_id == campaign.id,
+            BackgroundJob.status.in_(["queued", "running"]),
+        )
+    ).scalars().all()
+    now = datetime.now(timezone.utc)
+    for pj in prior:
+        pj.status = "cancelled"
+        pj.progress_message = "Superseded by newer campaign run"
+        pj.finished_at = now
     job = BackgroundJob(workspace_id=campaign.workspace_id, campaign_id=campaign.id, job_type=job_type, stage="DISCOVERY", status="queued", progress_message="Queued for background execution")
     db.add(job)
     db.flush()
