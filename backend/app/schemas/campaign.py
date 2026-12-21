@@ -56,7 +56,7 @@ class CampaignCreateRequest(BaseModel):
     followup_delay_days: int = Field(default=4, ge=1, le=30)
     max_followups: int = Field(default=2, ge=0, le=5)
     daily_limit: int = Field(default=20, ge=1, le=100)
-    target_company_count: int = Field(default=10, ge=1, le=50)
+    target_company_count: int = Field(default=10, ge=1, le=500)
     include_resume_link: bool = False
     resume_link_url: str | None = Field(default=None, max_length=1024)
     launch_immediately: bool = False
@@ -72,7 +72,7 @@ class CampaignUpdateRequest(BaseModel):
     followup_delay_days: int | None = Field(default=None, ge=1, le=30)
     max_followups: int | None = Field(default=None, ge=0, le=5)
     daily_limit: int | None = Field(default=None, ge=1, le=100)
-    target_company_count: int | None = Field(default=None, ge=1, le=50)
+    target_company_count: int | None = Field(default=None, ge=1, le=500)
     include_resume_link: bool | None = None
     resume_link_url: str | None = Field(default=None, max_length=1024)
 

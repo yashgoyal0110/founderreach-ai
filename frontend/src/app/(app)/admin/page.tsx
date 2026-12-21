@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth-context";
 import { AlertBanner, Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
 import { KestrelLoader } from "@/components/ui/KestrelLoader";
 import { AdminGeminiCard, type GeminiCfg } from "@/components/admin/AdminGeminiCard";
+import { AdminResearchCard, type ResearchCfg } from "@/components/admin/AdminResearchCard";
 import { AdminPolicyCard, type WritingPolicyState } from "@/components/admin/AdminPolicyCard";
 import { AdminUsersCard, type AdminUser } from "@/components/admin/AdminUsersCard";
 import { AdminOpsPanel, type AdminAIRequestRow, type AdminCampaignRow, type AdminJobRow } from "@/components/admin/AdminOpsPanel";
@@ -17,6 +18,7 @@ export default function AdminDashboardPage() {
   const { user } = useAuth();
   const [tab, setTab] = useState<"models" | "users" | "ops">("models");
   const [gemini, setGemini] = useState<GeminiCfg | null>(null);
+  const [research, setResearch] = useState<ResearchCfg | null>(null);
   const [models, setModels] = useState<string[]>([]);
   const [policy, setPolicy] = useState<WritingPolicyState | null>(null);
   const [versions, setVersions] = useState<PolicyVersionRow[]>([]);
@@ -31,8 +33,9 @@ export default function AdminDashboardPage() {
 
   const load = async () => {
     try {
-      const [g, mList, p, m, u, c, j, r] = await Promise.all([
+      const [g, rs, mList, p, m, u, c, j, r] = await Promise.all([
         apiRequest<GeminiCfg>("/admin/settings/gemini"),
+        apiRequest<ResearchCfg>("/admin/settings/research"),
         apiRequest<{ models: string[] }>("/admin/models"),
         apiRequest<{ active: WritingPolicyState; versions: PolicyVersionRow[] }>("/admin/writing-policy"),
         apiRequest<AdminMetrics>("/admin/metrics"),
@@ -41,7 +44,7 @@ export default function AdminDashboardPage() {
         apiRequest<AdminJobRow[]>("/admin/jobs"),
         apiRequest<AdminAIRequestRow[]>("/admin/ai-requests"),
       ]);
-      setGemini(g); setModels(mList.models || []); setPolicy(p.active); setVersions(p.versions || []);
+      setGemini(g); setResearch(rs); setModels(mList.models || []); setPolicy(p.active); setVersions(p.versions || []);
       setMetrics(m); setUsers(u); setCampaigns(c); setJobs(j); setAiRequests(r);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Admin data unavailable");
@@ -85,6 +88,7 @@ export default function AdminDashboardPage() {
       {tab === "models" && (
         <div className="space-y-5">
           {gemini && <AdminGeminiCard gemini={gemini} setGemini={setGemini} availableModels={models} onSaved={setNotice} onError={setError} />}
+          {research && <AdminResearchCard research={research} setResearch={setResearch} onSaved={setNotice} onError={setError} />}
           {policy && <AdminPolicyCard policy={policy} setPolicy={setPolicy} onSaved={(m) => { setNotice(m); load(); }} onError={setError} />}
           {versions.length > 0 && (
             <Card>

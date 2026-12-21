@@ -22,7 +22,7 @@ class AdminGeminiSettingsUpdate(BaseModel):
 class AdminResearchSettingsUpdate(BaseModel):
     search_provider: str = Field(default="gemini_google_search", max_length=64)
     daily_search_quota: int = Field(default=500, ge=10, le=100000)
-    max_companies_per_campaign: int = Field(default=25, ge=1, le=100)
+    max_companies_per_campaign: int = Field(default=50, ge=1, le=500)
 
 
 class AdminWritingPolicyUpdate(BaseModel):

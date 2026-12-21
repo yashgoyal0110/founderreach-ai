@@ -84,7 +84,7 @@ def get_research_runtime_config(db: Session) -> dict[str, Any]:
     return {
         "search_provider": stored.get("search_provider", "gemini_google_search"),
         "daily_search_quota": int(stored.get("daily_search_quota", 500)),
-        "max_companies_per_campaign": int(stored.get("max_companies_per_campaign", 25)),
+        "max_companies_per_campaign": int(stored.get("max_companies_per_campaign", 50)),
     }
 
 

@@ -27,6 +27,7 @@ from app.services.agents.email_formatter import normalize_email_layout
 from app.services.audit_service import record_audit_log
 from app.services.email_enrichment import enrich_contact_email, scrape_public_emails_from_site
 from app.services.gemini_service import GeminiNotConfiguredError, GeminiServiceError
+from app.services.settings_service import get_research_runtime_config
 from app.workers.tasks import run_campaign_pipeline_task
 
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
@@ -118,8 +119,23 @@ def refine_prompt_endpoint(payload: RefinePromptRequest, ctx: AuthContext = Depe
         raise HTTPException(status_code=502, detail=str(exc))
 
 
+@router.get("/limits")
+def get_campaign_limits(ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    research_cfg = get_research_runtime_config(db)
+    return {
+        "max_companies_per_campaign": research_cfg["max_companies_per_campaign"],
+        "daily_search_quota": research_cfg["daily_search_quota"],
+    }
+
+
 @router.post("", response_model=CampaignResponse, status_code=status.HTTP_201_CREATED)
 def create_campaign(payload: CampaignCreateRequest, ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    max_companies = get_research_runtime_config(db)["max_companies_per_campaign"]
+    if payload.target_company_count > max_companies:
+        raise HTTPException(
+            status_code=400,
+            detail=f"target_company_count ({payload.target_company_count}) exceeds configured limit of {max_companies} companies per campaign. A Super Admin can increase this in Admin Console -> Models & Policy.",
+        )
     if payload.resume_id:
         resume = db.execute(select(Resume).where(Resume.id == payload.resume_id, Resume.workspace_id == ctx.workspace.id, Resume.deleted_at.is_(None))).scalar_one_or_none()
         if not resume:
@@ -194,6 +210,13 @@ def update_campaign(campaign_id: str, payload: CampaignUpdateRequest, ctx: AuthC
     c = db.execute(select(Campaign).where(Campaign.id == campaign_id, Campaign.workspace_id == ctx.workspace.id, Campaign.deleted_at.is_(None))).scalar_one_or_none()
     if not c:
         raise HTTPException(status_code=404, detail="Campaign not found.")
+    if payload.target_company_count is not None:
+        max_companies = get_research_runtime_config(db)["max_companies_per_campaign"]
+        if payload.target_company_count > max_companies:
+            raise HTTPException(
+                status_code=400,
+                detail=f"target_company_count ({payload.target_company_count}) exceeds configured limit of {max_companies} companies per campaign.",
+            )
     for field in ("name", "natural_language_prompt", "email_integration_id", "auto_send_authorized", "followups_enabled", "followup_delay_days", "max_followups", "daily_limit", "target_company_count", "include_resume_link", "resume_link_url"):
         val = getattr(payload, field)
         if val is not None:

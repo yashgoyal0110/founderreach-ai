@@ -249,7 +249,7 @@ class GeminiService:
                         api_key=cfg["api_key"],
                         agent_model=model_name,
                         prompt=full_prompt,
-                        timeout_seconds=max(180, cfg["timeout_seconds"] * 4),
+                        timeout_seconds=min(120, max(45, cfg["timeout_seconds"])),
                     )
                     latency = int((time.perf_counter() - t0) * 1000)
                     self._record_telemetry(

@@ -174,3 +174,52 @@ def test_deep_research_routing_and_markdown_structuring(db_session):
     assert sources[0]["url"] == "https://synthbot.example.com"
     # Verify evaluation_model (gemini-3.5-flash) structured the markdown report
     assert fake_client.models.generate_content.call_args.kwargs["model"] == "gemini-3.5-flash"
+
+
+def test_configurable_max_companies_per_campaign(client, db_session):
+    admin = create_super_admin(db_session, client)
+    admin_hdr = auth_headers(admin["access_token"])
+    user = register_user(client, "limits@example.com", full_name="Limits Tester")
+    user_hdr = auth_headers(user["access_token"])
+
+    # Admin increases limit to 120 companies per campaign
+    upd = client.put(
+        "/api/v1/admin/settings/research",
+        json={"search_provider": "gemini_google_search", "daily_search_quota": 1000, "max_companies_per_campaign": 120},
+        headers=admin_hdr,
+    )
+    assert upd.status_code == 200
+    assert upd.json()["max_companies_per_campaign"] == 120
+
+    # User endpoint reflects live configured cap
+    limits = client.get("/api/v1/campaigns/limits", headers=user_hdr)
+    assert limits.status_code == 200
+    assert limits.json()["max_companies_per_campaign"] == 120
+
+    # Creating a campaign with 75 companies (above old 50 cap) now succeeds
+    ok = client.post(
+        "/api/v1/campaigns",
+        json={
+            "name": "High Volume AI Outreach",
+            "natural_language_prompt": "Find 75 seed AI startups in US & Europe for full-stack roles",
+            "target_company_count": 75,
+            "config": {"target_roles": ["Full-Stack Engineer"], "industries": ["AI"], "geographies": ["US"]},
+        },
+        headers=user_hdr,
+    )
+    assert ok.status_code == 201, ok.text
+    assert ok.json()["target_company_count"] == 75
+
+    # Exceeding configured cap (125 > 120) returns 400
+    over = client.post(
+        "/api/v1/campaigns",
+        json={
+            "name": "Over Limit Campaign",
+            "natural_language_prompt": "Find 125 seed AI startups in US & Europe for full-stack roles",
+            "target_company_count": 125,
+            "config": {"target_roles": ["Full-Stack Engineer"], "industries": ["AI"], "geographies": ["US"]},
+        },
+        headers=user_hdr,
+    )
+    assert over.status_code == 400
+

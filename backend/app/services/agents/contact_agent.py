@@ -59,6 +59,7 @@ def identify_decision_makers(
         user_id=user_id,
         campaign_id=campaign_id,
         use_search_grounding=True,
+        allow_deep_research=False,
         temperature=0.1,
     )
 

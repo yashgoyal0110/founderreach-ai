@@ -29,6 +29,7 @@ export default function NewCampaignPage() {
   const [resumeId, setResumeId] = useState("");
   const [integrationId, setIntegrationId] = useState("");
   const [targetCount, setTargetCount] = useState(10);
+  const [maxCompanies, setMaxCompanies] = useState(50);
   const [followupsEnabled, setFollowupsEnabled] = useState(true);
   const [autoSend, setAutoSend] = useState(false);
   const [includeResumeLink, setIncludeResumeLink] = useState(false);
@@ -42,9 +43,11 @@ export default function NewCampaignPage() {
     Promise.all([
       apiRequest<ResumeRecord[]>("/resumes").catch(() => []),
       apiRequest<EmailIntegration[]>("/integrations").catch(() => []),
-    ]).then(([rs, is]) => {
+      apiRequest<{ max_companies_per_campaign: number }>("/campaigns/limits").catch(() => ({ max_companies_per_campaign: 50 })),
+    ]).then(([rs, is, limits]) => {
       setResumes(rs);
       setIntegrations(is);
+      if (limits?.max_companies_per_campaign) setMaxCompanies(limits.max_companies_per_campaign);
       const act = rs.find((r) => r.is_active) || rs[0];
       if (act) {
         setResumeId(act.id);
@@ -168,7 +171,7 @@ export default function NewCampaignPage() {
         name={name} setName={setName} config={config} setConfig={setConfig}
         resumes={resumes} integrations={integrations}
         resumeId={resumeId} setResumeId={setResumeId} integrationId={integrationId} setIntegrationId={setIntegrationId}
-        targetCount={targetCount} setTargetCount={setTargetCount}
+        targetCount={targetCount} setTargetCount={setTargetCount} maxCompanies={maxCompanies}
         followupsEnabled={followupsEnabled} setFollowupsEnabled={setFollowupsEnabled}
         autoSend={autoSend} setAutoSend={setAutoSend}
         includeResumeLink={includeResumeLink} setIncludeResumeLink={setIncludeResumeLink}

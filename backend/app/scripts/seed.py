@@ -9,7 +9,7 @@ from app.core.security import hash_password
 from app.models.auth import Membership, User, Workspace
 from app.models.platform import PromptVersion
 from app.services.policy_defaults import DEFAULT_WRITING_POLICY, DEFAULT_WRITING_SYSTEM_PROMPT
-from app.services.settings_service import create_writing_policy_version, upsert_setting
+from app.services.settings_service import create_writing_policy_version, get_setting_row, upsert_setting
 
 
 def seed_platform() -> None:
@@ -17,35 +17,37 @@ def seed_platform() -> None:
     settings = get_settings()
     db = SessionLocal()
     try:
-        # 1. Default Gemini and Research runtime settings (no secrets stored unless set via env/admin)
-        upsert_setting(
-            db,
-            key="gemini_config",
-            category="gemini",
-            value_json={
-                "default_model": settings.GEMINI_DEFAULT_MODEL,
-                "generation_model": settings.GEMINI_GENERATION_MODEL,
-                "evaluation_model": settings.GEMINI_EVALUATION_MODEL,
-                "research_model": settings.GEMINI_RESEARCH_MODEL,
-                "fallback_model": settings.GEMINI_FALLBACK_MODEL,
-                "temperature": 0.2,
-                "max_output_tokens": 4096,
-                "timeout_seconds": settings.GEMINI_TIMEOUT_SECONDS,
-                "requests_per_minute_limit": 60,
-                "enable_search_grounding": True,
-                "enable_url_context": True,
-            },
-        )
-        upsert_setting(
-            db,
-            key="research_config",
-            category="research",
-            value_json={
-                "search_provider": "gemini_google_search",
-                "daily_search_quota": 500,
-                "max_companies_per_campaign": 25,
-            },
-        )
+        # 1. Default Gemini and Research runtime settings (only seed if missing so admin edits persist across restarts)
+        if get_setting_row(db, "gemini_config") is None:
+            upsert_setting(
+                db,
+                key="gemini_config",
+                category="gemini",
+                value_json={
+                    "default_model": settings.GEMINI_DEFAULT_MODEL,
+                    "generation_model": settings.GEMINI_GENERATION_MODEL,
+                    "evaluation_model": settings.GEMINI_EVALUATION_MODEL,
+                    "research_model": settings.GEMINI_RESEARCH_MODEL,
+                    "fallback_model": settings.GEMINI_FALLBACK_MODEL,
+                    "temperature": 0.2,
+                    "max_output_tokens": 4096,
+                    "timeout_seconds": settings.GEMINI_TIMEOUT_SECONDS,
+                    "requests_per_minute_limit": 60,
+                    "enable_search_grounding": True,
+                    "enable_url_context": True,
+                },
+            )
+        if get_setting_row(db, "research_config") is None:
+            upsert_setting(
+                db,
+                key="research_config",
+                category="research",
+                value_json={
+                    "search_provider": "gemini_google_search",
+                    "daily_search_quota": 500,
+                    "max_companies_per_campaign": 50,
+                },
+            )
 
         # 2. Seed global writing policy v1 if none exists
         existing_pv = db.execute(

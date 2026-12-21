@@ -42,11 +42,14 @@ def run_contact_and_match_stages(
     append_job_log(db, job, "CONTACT_IDENTIFICATION", "Identifying verifiable decision-makers")
     db.commit()
 
-    for comp in companies:
+    total_companies = max(1, len(companies))
+    for idx, comp in enumerate(companies, start=1):
         if is_campaign_stopped(db, campaign):
             return False
         if db.execute(select(Contact.id).where(Contact.company_id == comp.id, Contact.deleted_at.is_(None))).first():
             continue
+        append_job_log(db, job, "CONTACT_IDENTIFICATION", f"Finding decision-makers {idx}/{total_companies}: {comp.name}")
+        db.commit()
         cr = db.execute(select(CompanyResearch).where(CompanyResearch.company_id == comp.id)).scalar_one_or_none()
         contacts_out, _ = identify_decision_makers(
             db, company_name=comp.name, company_website=comp.website,
@@ -72,6 +75,7 @@ def run_contact_and_match_stages(
                     source_url=ev.source_url[:1024], source_title=ev.source_title[:500],
                     extracted_claim=ev.extracted_claim, verification_status=ev.verification_status[:32],
                 ))
+        campaign.progress_percent = min(66, 50 + int((idx / total_companies) * 16))
         db.commit()
 
     if is_campaign_stopped(db, campaign):
@@ -80,11 +84,13 @@ def run_contact_and_match_stages(
     append_job_log(db, job, "MATCHING", "Scoring candidate fit against verified company research")
     db.commit()
 
-    for comp in companies:
+    for idx, comp in enumerate(companies, start=1):
         if is_campaign_stopped(db, campaign):
             return False
         if db.execute(select(CandidateMatch.id).where(CandidateMatch.campaign_id == campaign.id, CandidateMatch.company_id == comp.id)).first():
             continue
+        append_job_log(db, job, "MATCHING", f"Scoring candidate fit {idx}/{total_companies}: {comp.name}")
+        db.commit()
         cr = db.execute(select(CompanyResearch).where(CompanyResearch.company_id == comp.id)).scalar_one_or_none()
         rd = {"summary": cr.summary, "products": cr.products, "technical_direction": cr.technical_direction, "hiring_signals": cr.hiring_signals, "engineering_challenges": cr.engineering_challenges} if cr else {"summary": comp.description}
         m = evaluate_candidate_match(
@@ -98,6 +104,7 @@ def run_contact_and_match_stages(
             experience_evidence=m.experience_evidence, potential_contributions=m.potential_contributions,
             gaps=m.gaps, reasoning=m.reasoning,
         ))
+        campaign.progress_percent = min(80, 68 + int((idx / total_companies) * 12))
         db.commit()
     return True
 

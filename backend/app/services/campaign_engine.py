@@ -73,11 +73,14 @@ def _discover_and_research(db: Session, campaign: Campaign, job: BackgroundJob |
     append_job_log(db, job, "RESEARCH", "Researching companies and recording source URL evidence")
     db.commit()
 
-    for comp in companies:
+    total_companies = max(1, len(companies))
+    for idx, comp in enumerate(companies, start=1):
         if is_campaign_stopped(db, campaign):
             return None
         if comp.research_status == "researched":
             continue
+        append_job_log(db, job, "RESEARCH", f"Researching company {idx}/{total_companies}: {comp.name}")
+        db.commit()
         res, _ = research_company(
             db, company_name=comp.name, company_website=comp.website, campaign_config=cfg,
             workspace_id=campaign.workspace_id, user_id=campaign.user_id, campaign_id=campaign.id,
@@ -100,6 +103,7 @@ def _discover_and_research(db: Session, campaign: Campaign, job: BackgroundJob |
         comp.research_status = "researched"
         if res.summary and not comp.description:
             comp.description = res.summary
+        campaign.progress_percent = min(48, 30 + int((idx / total_companies) * 18))
         db.commit()
     return companies
 

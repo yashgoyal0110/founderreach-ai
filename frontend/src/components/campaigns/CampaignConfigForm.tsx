@@ -7,7 +7,7 @@ import { CampaignTargetingCard } from "@/components/campaigns/CampaignTargetingC
 export function CampaignConfigForm({
   name, setName, config, setConfig, resumes, integrations,
   resumeId, setResumeId, integrationId, setIntegrationId,
-  targetCount, setTargetCount, followupsEnabled, setFollowupsEnabled,
+  targetCount, setTargetCount, maxCompanies = 50, followupsEnabled, setFollowupsEnabled,
   autoSend, setAutoSend, includeResumeLink, setIncludeResumeLink,
   resumeLinkUrl, setResumeLinkUrl, creating, canSubmit, onSave, onLaunch,
 }: {
@@ -17,6 +17,7 @@ export function CampaignConfigForm({
   resumeId: string; setResumeId: (s: string) => void;
   integrationId: string; setIntegrationId: (s: string) => void;
   targetCount: number; setTargetCount: (n: number) => void;
+  maxCompanies?: number;
   followupsEnabled: boolean; setFollowupsEnabled: (b: boolean) => void;
   autoSend: boolean; setAutoSend: (b: boolean) => void;
   includeResumeLink: boolean; setIncludeResumeLink: (b: boolean) => void;
@@ -54,8 +55,8 @@ export function CampaignConfigForm({
               </select>
             </div>
             <div>
-              <label className="text-xs font-medium text-muted-foreground">Companies to Discover</label>
-              <Input type="number" min={1} max={50} value={targetCount} onChange={(e) => setTargetCount(Number(e.target.value) || 10)} className="mt-1" />
+              <label className="text-xs font-medium text-muted-foreground">Companies to Discover (max {maxCompanies})</label>
+              <Input type="number" min={1} max={maxCompanies} value={targetCount} onChange={(e) => setTargetCount(Math.max(1, Math.min(maxCompanies, Number(e.target.value) || 10)))} className="mt-1" />
             </div>
             <div>
               <label className="text-xs font-medium text-muted-foreground">Daily Sending Limit</label>
