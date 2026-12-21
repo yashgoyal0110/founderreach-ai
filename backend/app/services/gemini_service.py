@@ -337,6 +337,8 @@ class GeminiService:
                         latency_ms=int((time.perf_counter() - t0) * 1000), retry_count=attempt,
                         error_category=cat, sanitized_error=msg[:400],
                     )
+                    if is_to and idx < len(models) - 1:
+                        break
                     if (is_rl or is_to) and attempt < 2:
                         time.sleep(min(1.5, 0.2 * (2**attempt)))
                         continue

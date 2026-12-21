@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.core.database import SessionLocal
 from app.core.logging import get_logger
 from app.models.auth import User
+from app.models.campaign import Campaign
 from app.models.draft import EmailDraft
 from app.models.email_integration import EmailIntegration
 from app.models.job import BackgroundJob
@@ -98,6 +99,12 @@ def recover_stalled_jobs_task(stale_minutes: int = 30) -> dict:
             )
         ).scalars().all()
         for job in stalled:
+            camp = db.get(Campaign, job.campaign_id) if job.campaign_id else None
+            if camp and camp.status in ("PAUSED", "CANCELLED", "AWAITING_APPROVAL", "COMPLETED"):
+                job.status = "cancelled"
+                job.progress_message = f"Stopped recovery because campaign is {camp.status}"
+                job.finished_at = datetime.now(timezone.utc)
+                continue
             if job.attempts < job.max_attempts and job.campaign_id:
                 job.status = "queued"
                 job.progress_message = "Auto-recovered stalled job and re-queued"

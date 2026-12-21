@@ -14,8 +14,9 @@ from app.services.agents.research_agent import research_company
 from app.services.campaign_stages import (
     append_job_log,
     is_campaign_stopped,
-    run_contact_and_match_stages,
-    run_draft_and_audit_stages,
+    process_company_contacts,
+    process_company_draft,
+    process_company_match,
 )
 from app.services.web_research import normalize_domain
 
@@ -35,7 +36,7 @@ def serialize_campaign_config(cfg: CampaignConfigModel | None) -> dict:
     }
 
 
-def _discover_and_research(db: Session, campaign: Campaign, job: BackgroundJob | None, profile: dict, cfg: dict) -> list[Company] | None:
+def _discover_companies_stage(db: Session, campaign: Campaign, job: BackgroundJob | None, profile: dict, cfg: dict) -> list[Company] | None:
     if is_campaign_stopped(db, campaign):
         return None
     campaign.status, campaign.progress_percent = "DISCOVERY", 10
@@ -67,45 +68,36 @@ def _discover_and_research(db: Session, campaign: Campaign, job: BackgroundJob |
 
     companies = db.execute(select(Company).where(Company.campaign_id == campaign.id, Company.deleted_at.is_(None))).scalars().all()
     append_job_log(db, job, "DISCOVERY", f"Total companies in campaign: {len(companies)}")
-    if is_campaign_stopped(db, campaign):
-        return None
-    campaign.status, campaign.progress_percent = "RESEARCH", 30
-    append_job_log(db, job, "RESEARCH", "Researching companies and recording source URL evidence")
     db.commit()
-
-    total_companies = max(1, len(companies))
-    for idx, comp in enumerate(companies, start=1):
-        if is_campaign_stopped(db, campaign):
-            return None
-        if comp.research_status == "researched":
-            continue
-        append_job_log(db, job, "RESEARCH", f"Researching company {idx}/{total_companies}: {comp.name}")
-        db.commit()
-        res, _ = research_company(
-            db, company_name=comp.name, company_website=comp.website, campaign_config=cfg,
-            workspace_id=campaign.workspace_id, user_id=campaign.user_id, campaign_id=campaign.id,
-        )
-        cr = db.execute(select(CompanyResearch).where(CompanyResearch.company_id == comp.id)).scalar_one_or_none() or CompanyResearch(workspace_id=campaign.workspace_id, company_id=comp.id)
-        db.add(cr)
-        cr.summary, cr.products, cr.technical_direction = res.summary, res.products, res.technical_direction
-        cr.founding_team, cr.recent_developments = res.founding_team, res.recent_developments
-        cr.careers_url, cr.hiring_signals, cr.engineering_challenges = res.careers_url or None, res.hiring_signals, res.engineering_challenges
-        cr.verified_facts = [f.model_dump() for f in res.verified_facts]
-        cr.unverified_claims = [f.model_dump() for f in res.unverified_claims]
-        cr.unknown_fields = res.unknown_fields
-        for ev in res.verified_facts + res.unverified_claims:
-            if ev.source_url:
-                db.add(CompanyEvidence(
-                    workspace_id=campaign.workspace_id, company_id=comp.id,
-                    source_url=ev.source_url[:1024], source_title=ev.source_title[:500],
-                    extracted_claim=ev.extracted_claim, category=ev.category[:64], verification_status=ev.verification_status[:32],
-                ))
-        comp.research_status = "researched"
-        if res.summary and not comp.description:
-            comp.description = res.summary
-        campaign.progress_percent = min(48, 30 + int((idx / total_companies) * 18))
-        db.commit()
     return companies
+
+
+def _research_single_company(db: Session, campaign: Campaign, comp: Company, cfg: dict) -> None:
+    if comp.research_status == "researched":
+        return
+    res, _ = research_company(
+        db, company_name=comp.name, company_website=comp.website, campaign_config=cfg,
+        workspace_id=campaign.workspace_id, user_id=campaign.user_id, campaign_id=campaign.id,
+    )
+    cr = db.execute(select(CompanyResearch).where(CompanyResearch.company_id == comp.id)).scalar_one_or_none() or CompanyResearch(workspace_id=campaign.workspace_id, company_id=comp.id)
+    db.add(cr)
+    cr.summary, cr.products, cr.technical_direction = res.summary, res.products, res.technical_direction
+    cr.founding_team, cr.recent_developments = res.founding_team, res.recent_developments
+    cr.careers_url, cr.hiring_signals, cr.engineering_challenges = res.careers_url or None, res.hiring_signals, res.engineering_challenges
+    cr.verified_facts = [f.model_dump() for f in res.verified_facts]
+    cr.unverified_claims = [f.model_dump() for f in res.unverified_claims]
+    cr.unknown_fields = res.unknown_fields
+    for ev in res.verified_facts + res.unverified_claims:
+        if ev.source_url:
+            db.add(CompanyEvidence(
+                workspace_id=campaign.workspace_id, company_id=comp.id,
+                source_url=ev.source_url[:1024], source_title=ev.source_title[:500],
+                extracted_claim=ev.extracted_claim, category=ev.category[:64], verification_status=ev.verification_status[:32],
+            ))
+    comp.research_status = "researched"
+    if res.summary and not comp.description:
+        comp.description = res.summary
+    db.commit()
 
 
 def execute_campaign_pipeline(db: Session, campaign_id: str, job_id: str | None = None) -> dict:
@@ -124,10 +116,65 @@ def execute_campaign_pipeline(db: Session, campaign_id: str, job_id: str | None 
         if pv is None:
             raise RuntimeError("Campaign has no locked candidate profile version. Upload a resume first.")
         profile, cfg = pv.profile_data or {}, serialize_campaign_config(campaign.config)
-        companies = _discover_and_research(db, campaign, job, profile, cfg)
-        if companies is None or not run_contact_and_match_stages(db, campaign, job, companies, profile, cfg):
+        companies = _discover_companies_stage(db, campaign, job, profile, cfg)
+        if companies is None:
             return {"status": campaign.status}
-        return run_draft_and_audit_stages(db, campaign, job, companies, profile, cfg)
+
+        # Stream each company end-to-end (Research -> Contacts -> Match -> Draft) so contacts & drafts
+        # appear immediately instead of waiting for all N companies to finish researching first.
+        total_companies = max(1, len(companies))
+        drafts_created = 0
+        companies.sort(key=lambda c: 0 if c.research_status == "researched" else 1)
+
+        for idx, comp in enumerate(companies, start=1):
+            if is_campaign_stopped(db, campaign):
+                return {"status": campaign.status}
+            try:
+                if comp.research_status != "researched":
+                    campaign.status = "RESEARCH"
+                    append_job_log(db, job, "RESEARCH", f"[{idx}/{total_companies}] Researching {comp.name}")
+                    db.commit()
+                    _research_single_company(db, campaign, comp, cfg)
+
+                if is_campaign_stopped(db, campaign):
+                    return {"status": campaign.status}
+                campaign.status = "CONTACT_IDENTIFICATION"
+                append_job_log(db, job, "CONTACT_IDENTIFICATION", f"[{idx}/{total_companies}] Finding contacts for {comp.name}")
+                db.commit()
+                contact_count = process_company_contacts(db, campaign, comp, cfg)
+
+                if is_campaign_stopped(db, campaign):
+                    return {"status": campaign.status}
+                campaign.status = "MATCHING"
+                process_company_match(db, campaign, comp, profile, cfg)
+
+                if contact_count > 0:
+                    if is_campaign_stopped(db, campaign):
+                        return {"status": campaign.status}
+                    campaign.status = "EMAIL_GENERATION"
+                    append_job_log(db, job, "EMAIL_GENERATION", f"[{idx}/{total_companies}] Drafting outreach email for {comp.name}")
+                    db.commit()
+                    if process_company_draft(db, campaign, job, comp, profile, cfg):
+                        drafts_created += 1
+
+                campaign.progress_percent = min(98, 15 + int((idx / total_companies) * 83))
+                db.commit()
+            except Exception as comp_exc:
+                logger.warning("Company pipeline step failed; continuing to next company", extra={"extra_data": {"company": comp.name, "error": str(comp_exc)[:250]}})
+                db.rollback()
+                campaign = db.get(Campaign, campaign_id) or campaign
+                job = db.get(BackgroundJob, job_id) if job_id else None
+                append_job_log(db, job, campaign.status, f"[{idx}/{total_companies}] Skipped {comp.name}: {str(comp_exc)[:140]}")
+                campaign.progress_percent = min(98, 15 + int((idx / total_companies) * 83))
+                db.commit()
+
+        campaign.status, campaign.progress_percent = "AWAITING_APPROVAL", 100
+        campaign.completed_at = datetime.now(timezone.utc)
+        append_job_log(db, job, "AWAITING_APPROVAL", f"Pipeline complete. {drafts_created} new drafts ready for review.")
+        if job:
+            job.status, job.finished_at = "completed", datetime.now(timezone.utc)
+        db.commit()
+        return {"status": campaign.status, "drafts_created": drafts_created}
     except Exception as exc:
         logger.exception("Campaign pipeline error")
         db.rollback()
