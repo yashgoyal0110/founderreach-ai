@@ -7,6 +7,7 @@ import { DraftDetailPane } from "@/components/review/DraftDetailPane";
 import { ResumeProfileEditor } from "@/components/resumes/ResumeProfileEditor";
 import { TagInput } from "@/components/ui/TagInput";
 import { KestrelLoader } from "@/components/ui/KestrelLoader";
+import { filterAndSortDrafts } from "@/lib/draft-queue";
 import type { CandidateProfile, EmailDraftItem } from "@/lib/types";
 
 vi.mock("next/link", () => ({
@@ -121,5 +122,27 @@ describe("Kestrel Frontend Core Flows", () => {
       expect.objectContaining({ method: "POST" }),
     );
     vi.unstubAllGlobals();
+  });
+
+  it("orders Draft Queue with Awaiting Approval first, then Sent, then Rejected and supports filtering", () => {
+    const mk = (id: string, status: string, created_at: string): EmailDraftItem => ({
+      id, campaign_id: "c1", company_id: id, contact_id: id,
+      company_name: id, company_website: "https://example.com",
+      contact_name: "Founder", contact_role: "CEO", contact_email: "f@example.com",
+      contact_email_status: "verified", subject: "Subj", body: "Body", word_count: 90, suggested_cta: "",
+      personalization_evidence: [], candidate_evidence_refs: [], source_urls: [],
+      audit_passed: true, accuracy_score: 95, personalization_score: 90, relevance_score: 90, style_score: 90,
+      audit_report: {}, regeneration_count: 0, status, created_at, updated_at: created_at,
+    });
+    const mixed = [
+      mk("rej", "REJECTED", "2026-12-21T12:00:00Z"),
+      mk("sent", "SENT", "2026-12-21T13:00:00Z"),
+      mk("await-old", "AWAITING_APPROVAL", "2026-12-21T10:00:00Z"),
+      mk("await-new", "AWAITING_APPROVAL", "2026-12-21T14:00:00Z"),
+    ];
+    expect(filterAndSortDrafts(mixed, "ALL").map((d) => d.id)).toEqual(["await-new", "await-old", "sent", "rej"]);
+    expect(filterAndSortDrafts(mixed, "AWAITING_APPROVAL").map((d) => d.id)).toEqual(["await-new", "await-old"]);
+    expect(filterAndSortDrafts(mixed, "SENT").map((d) => d.id)).toEqual(["sent"]);
+    expect(filterAndSortDrafts(mixed, "REJECTED").map((d) => d.id)).toEqual(["rej"]);
   });
 });

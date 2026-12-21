@@ -1,15 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiRequest, ApiError } from "@/lib/api";
 import type { EmailDraftItem } from "@/lib/types";
+import { countDraftStatuses, filterAndSortDrafts, sortDraftsForQueue, type DraftStatusFilter } from "@/lib/draft-queue";
 import { AlertBanner, Card, CardContent, CardHeader, CardTitle, EmptyState, StatusBadge } from "@/components/ui/primitives";
 import { KestrelLoader } from "@/components/ui/KestrelLoader";
 import { DraftDetailPane } from "@/components/review/DraftDetailPane";
 
+const FILTER_OPTIONS: { id: DraftStatusFilter; label: string }[] = [
+  { id: "ALL", label: "All" },
+  { id: "AWAITING_APPROVAL", label: "Awaiting" },
+  { id: "MANUAL_REVIEW", label: "Manual Review" },
+  { id: "SENT", label: "Sent" },
+  { id: "REJECTED", label: "Rejected" },
+];
+
 export default function EmailReviewPage() {
   const [drafts, setDrafts] = useState<EmailDraftItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<DraftStatusFilter>("ALL");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -24,9 +34,11 @@ export default function EmailReviewPage() {
   };
 
   const load = async () => {
-    const list = await apiRequest<EmailDraftItem[]>("/drafts");
-    setDrafts(list);
-    const match = (selectedId && list.find((d) => d.id === selectedId)) || list[0] || null;
+    const raw = await apiRequest<EmailDraftItem[]>("/drafts");
+    const sorted = sortDraftsForQueue(raw);
+    setDrafts(sorted);
+    const visible = filterAndSortDrafts(sorted, statusFilter);
+    const match = (selectedId && visible.find((d) => d.id === selectedId)) || visible[0] || sorted[0] || null;
     if (match) select(match);
   };
 
@@ -34,6 +46,17 @@ export default function EmailReviewPage() {
     load().catch(() => {}).finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const counts = useMemo(() => countDraftStatuses(drafts), [drafts]);
+  const visibleDrafts = useMemo(() => filterAndSortDrafts(drafts, statusFilter), [drafts, statusFilter]);
+
+  const handleFilterChange = (next: DraftStatusFilter) => {
+    setStatusFilter(next);
+    const nextList = filterAndSortDrafts(drafts, next);
+    if (nextList.length > 0 && !nextList.some((d) => d.id === selectedId)) {
+      select(nextList[0]);
+    }
+  };
 
   const runAction = async (fn: () => Promise<unknown>, successMsg: string) => {
     setBusy(true); setError(""); setNotice("");
@@ -66,21 +89,48 @@ export default function EmailReviewPage() {
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
           <Card>
-            <CardHeader><CardTitle>Draft Queue ({drafts.length})</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              {drafts.map((d) => (
-                <div
-                  key={d.id}
-                  onClick={() => select(d)}
-                  className={`cursor-pointer rounded-md border p-3 text-xs ${d.id === selectedId ? "border-primary bg-primary/5" : "border-border hover:bg-muted/50"}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-sm truncate">{d.company_name}</span>
-                    <StatusBadge status={d.status} />
+            <CardHeader className="space-y-3">
+              <CardTitle>Draft Queue ({visibleDrafts.length}{statusFilter !== "ALL" ? ` / ${drafts.length}` : ""})</CardTitle>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter drafts by status">
+                {FILTER_OPTIONS.filter((opt) => opt.id !== "MANUAL_REVIEW" || counts.MANUAL_REVIEW > 0).map((opt) => {
+                  const active = statusFilter === opt.id;
+                  const count = counts[opt.id];
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleFilterChange(opt.id)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        active
+                          ? "border-primary bg-primary/15 text-primary"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      <span className="opacity-75">({count})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2 max-h-[72vh] overflow-y-auto">
+              {visibleDrafts.length === 0 ? (
+                <p className="py-6 text-center text-xs text-muted-foreground">No drafts match this filter.</p>
+              ) : (
+                visibleDrafts.map((d) => (
+                  <div
+                    key={d.id}
+                    onClick={() => select(d)}
+                    className={`cursor-pointer rounded-md border p-3 text-xs ${d.id === selectedId ? "border-primary bg-primary/5" : "border-border hover:bg-muted/50"}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-sm truncate">{d.company_name}</span>
+                      <StatusBadge status={d.status} />
+                    </div>
+                    <p className="mt-0.5 text-muted-foreground truncate">{d.contact_name} · {d.subject}</p>
                   </div>
-                  <p className="mt-0.5 text-muted-foreground truncate">{d.contact_name} · {d.subject}</p>
-                </div>
-              ))}
+                ))
+              )}
             </CardContent>
           </Card>
 
