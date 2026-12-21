@@ -1,6 +1,6 @@
 """dedupe active drafts and add unique partial index per campaign company
 
-Revision ID: 0003_unique_active_draft_per_company
+Revision ID: 0003_unique_active_draft
 Revises: 0002_campaign_resume_link
 Create Date: 2026-12-21
 """
@@ -9,7 +9,7 @@ from __future__ import annotations
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0003_unique_active_draft_per_company"
+revision = "0003_unique_active_draft"
 down_revision = "0002_campaign_resume_link"
 branch_labels = None
 depends_on = None
