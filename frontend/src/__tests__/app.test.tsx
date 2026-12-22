@@ -41,6 +41,7 @@ describe("Kestrel Frontend Core Flows", () => {
       audit_passed: true, accuracy_score: 92, personalization_score: 88, relevance_score: 90, style_score: 91,
       audit_report: { deterministic: { passed: true, violations: [], warnings: [], word_count: 85 } },
       regeneration_count: 0, status: "AWAITING_APPROVAL", created_at: "", updated_at: "",
+      previously_sent_to_company: true, previously_sent_to_person: true,
     };
 
     render(
@@ -53,6 +54,8 @@ describe("Kestrel Frontend Core Flows", () => {
     expect(screen.getByRole("button", { name: /^Edit$/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Save Draft$/i })).toBeInTheDocument();
     expect(screen.getByText(/Built FastAPI ingestion service/i)).toBeInTheDocument();
+    expect(screen.getByText(/Previously Sent · Company/i)).toBeInTheDocument();
+    expect(screen.getByText(/Previously Sent · Person/i)).toBeInTheDocument();
 
     const approveSendBtn = screen.getByRole("button", { name: /^Approve & Send$/i });
     expect(approveSendBtn).not.toBeDisabled();

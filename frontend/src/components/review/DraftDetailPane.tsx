@@ -31,6 +31,21 @@ export function DraftDetailPane({
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 border-b border-border/70 pb-4">
         <div className="space-y-1.5">
           <CardTitle className="text-base">{draft.company_name} · {draft.contact_name} <span className="font-normal text-muted-foreground">({draft.contact_role})</span></CardTitle>
+          {(draft.previously_sent_to_company || draft.previously_sent_to_person) && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {draft.previously_sent_to_company && (
+                <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                  Previously Sent · Company{draft.previously_sent_to_company_count && draft.previously_sent_to_company_count > 1 ? ` (${draft.previously_sent_to_company_count}×)` : ""}
+                </span>
+              )}
+              {draft.previously_sent_to_person && (
+                <span className="inline-flex items-center rounded-full border border-orange-500/35 bg-orange-500/12 px-2.5 py-0.5 text-[11px] font-medium text-orange-800 dark:text-orange-300">
+                  Previously Sent · Person{draft.previously_sent_to_person_count && draft.previously_sent_to_person_count > 1 ? ` (${draft.previously_sent_to_person_count}×)` : ""}
+                </span>
+              )}
+              <span className="text-[11px] text-muted-foreground">You can still send if you want to follow up in this campaign.</span>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span>To: <strong className="font-medium text-foreground">{draft.contact_email || "Missing email"}</strong></span>
             <StatusBadge status={draft.contact_email_status} />

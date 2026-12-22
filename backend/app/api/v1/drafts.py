@@ -22,15 +22,24 @@ from app.services.audit_service import record_audit_log
 from app.services.campaign_engine import serialize_campaign_config
 from app.services.draft_pipeline import generate_and_audit_draft_for_contact
 from app.services.gemini_service import GeminiNotConfiguredError, GeminiServiceError
+from app.services.prior_outreach import build_workspace_prior_sent_lookup, compute_prior_sent_flags
 from app.services.sending_service import SendingGuardError, send_approved_draft
 from app.services.settings_service import get_active_writing_policy
 
 router = APIRouter(prefix="/drafts", tags=["drafts"])
 
 
-def _serialize_draft(db: Session, d: EmailDraft) -> dict:
+def _serialize_draft(db: Session, d: EmailDraft, prior_lookup: dict | None = None) -> dict:
     comp = db.get(Company, d.company_id)
     contact = db.get(Contact, d.contact_id)
+    lookup = prior_lookup if prior_lookup is not None else build_workspace_prior_sent_lookup(db, d.workspace_id)
+    prior_flags = compute_prior_sent_flags(
+        lookup,
+        company_domain=comp.normalized_domain if comp else None,
+        contact_email=contact.email if contact else None,
+        contact_name=contact.full_name if contact else None,
+        exclude_draft_id=d.id,
+    )
     return {
         "id": d.id, "campaign_id": d.campaign_id, "company_id": d.company_id, "contact_id": d.contact_id,
         "company_name": comp.name if comp else "", "company_website": comp.website if comp else "",
@@ -44,6 +53,7 @@ def _serialize_draft(db: Session, d: EmailDraft) -> dict:
         "relevance_score": d.relevance_score, "style_score": d.style_score,
         "audit_report": d.audit_report, "regeneration_count": d.regeneration_count,
         "status": d.status, "created_at": d.created_at, "updated_at": d.updated_at,
+        **prior_flags,
     }
 
 
@@ -66,7 +76,8 @@ def list_drafts(
         q = q.where(EmailDraft.campaign_id == campaign_id)
     if status_filter:
         q = q.where(EmailDraft.status == status_filter)
-    return [_serialize_draft(db, d) for d in db.execute(q.order_by(EmailDraft.created_at.desc())).scalars().all()]
+    prior_lookup = build_workspace_prior_sent_lookup(db, ctx.workspace.id)
+    return [_serialize_draft(db, d, prior_lookup) for d in db.execute(q.order_by(EmailDraft.created_at.desc())).scalars().all()]
 
 
 @router.get("/{draft_id}")

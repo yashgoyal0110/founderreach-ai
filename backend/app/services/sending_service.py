@@ -11,6 +11,7 @@ from app.models.contact import Contact
 from app.models.delivery import Followup, SentEmail, SuppressionEntry
 from app.models.draft import EmailApproval, EmailDraft
 from app.models.email_integration import EmailIntegration
+from app.services.agents.email_formatter import ensure_resume_tracking_in_body
 from app.services.audit_service import record_audit_log
 from app.services.email_providers.base import EmailProviderError
 from app.services.email_providers.factory import get_email_provider_client
@@ -168,6 +169,10 @@ def send_approved_draft(
         raise SendingGuardError(f"Daily outreach limit reached ({sent_today}/{limit}).")
 
     integration = _resolve_integration(db, draft.workspace_id, campaign.email_integration_id)
+    if campaign.include_resume_link and campaign.resume_link_url:
+        updated_body = ensure_resume_tracking_in_body(draft.body, campaign.resume_link_url)
+        if updated_body != draft.body:
+            draft.body = updated_body
     draft.status = "SENDING"
     db.flush()
     idem_key = sha256_hex(f"{draft.workspace_id}:{draft.campaign_id}:{recipient}:0")

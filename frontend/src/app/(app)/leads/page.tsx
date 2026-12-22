@@ -62,13 +62,27 @@ export default function LeadsPage() {
                   {leads.map((l) => (
                     <tr key={l.id} onClick={() => apiRequest<LeadDetail>(`/leads/${l.id}`).then(setDetail)} className="cursor-pointer hover:bg-muted/40">
                       <td className="p-3">
-                        <div className="font-medium">{l.company_name}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium">{l.company_name}</span>
+                          {l.previously_sent_to_company && (
+                            <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                              Previously Sent
+                            </span>
+                          )}
+                        </div>
                         <div className="text-xs text-muted-foreground">{l.industry || "—"} · {l.stage}</div>
                       </td>
                       <td className="p-3">
                         {l.primary_contact ? (
                           <div>
-                            <div className="font-medium">{l.primary_contact.full_name}</div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium">{l.primary_contact.full_name}</span>
+                              {l.previously_sent_to_person && (
+                                <span className="inline-flex items-center rounded-full border border-orange-500/35 bg-orange-500/12 px-2 py-0.5 text-[10px] font-medium text-orange-800 dark:text-orange-300">
+                                  Previously Sent
+                                </span>
+                              )}
+                            </div>
                             <div className="text-xs text-muted-foreground">{l.primary_contact.role_title}</div>
                           </div>
                         ) : <span className="text-xs text-muted-foreground">Not found</span>}

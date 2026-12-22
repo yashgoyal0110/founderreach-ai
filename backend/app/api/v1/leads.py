@@ -11,6 +11,7 @@ from app.models.draft import EmailDraft
 from app.models.research import Company, CompanyEvidence, CompanyResearch
 from app.schemas.ai import ContactEmailUpdateRequest
 from app.services.email_enrichment import enrich_contact_email
+from app.services.prior_outreach import build_workspace_prior_sent_lookup, compute_prior_sent_flags
 
 router = APIRouter(prefix="/leads", tags=["leads"])
 EMAIL_RANK = {"verified": 0, "unverified": 1, "unknown": 2, "missing": 3}
@@ -31,6 +32,7 @@ def list_leads(
     if research_status:
         q = q.where(Company.research_status == research_status)
     companies = db.execute(q.order_by(Company.created_at.desc())).scalars().all()
+    prior_lookup = build_workspace_prior_sent_lookup(db, ctx.workspace.id)
 
     results = []
     s_low = (search or "").strip().lower()
@@ -46,6 +48,13 @@ def list_leads(
         if s_low and s_low not in " ".join([comp.name, comp.industry, comp.description, comp.website, *(c.full_name for c in contacts)]).lower():
             continue
         p = contacts[0] if contacts else None
+        prior_flags = compute_prior_sent_flags(
+            prior_lookup,
+            company_domain=comp.normalized_domain,
+            contact_email=p.email if p else None,
+            contact_name=p.full_name if p else None,
+            exclude_campaign_id=comp.campaign_id,
+        )
         results.append({
             "id": comp.id, "campaign_id": comp.campaign_id, "company_name": comp.name, "website": comp.website,
             "industry": comp.industry, "stage": comp.stage, "location": comp.location, "description": comp.description,
@@ -55,6 +64,7 @@ def list_leads(
             "contacts_count": len(contacts),
             "sources": list(dict.fromkeys([e.source_url for e in evidence if e.source_url]))[:8],
             "created_at": comp.created_at,
+            **prior_flags,
         })
     return results
 

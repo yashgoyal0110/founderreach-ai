@@ -78,8 +78,17 @@ def test_resume_link_included_in_assembled_email_and_campaign_api(client):
         signature="Alex Rivera",
         resume_link_url="https://drive.google.com/file/d/example/view",
     )
-    assert "Resume: https://drive.google.com/file/d/example/view" in body
+    import re
+    assert "Resume: https://drive.google.com/file/d/example/view?v=cm-" in body
+    assert re.search(r"Resume: https://drive\.google\.com/file/d/example/view\?v=cm-[a-z0-9]{5}\b", body)
     assert validate_email_layout(body) == []
+
+    # Existing query params preserve prior params and append &v=cm-XXXXX
+    from app.services.agents.email_formatter import append_resume_tracking_param
+    u1 = append_resume_tracking_param("https://drive.google.com/file/d/123/view?usp=sharing")
+    u2 = append_resume_tracking_param("https://drive.google.com/file/d/123/view?usp=sharing")
+    assert re.search(r"\?usp=sharing&v=cm-[a-z0-9]{5}$", u1)
+    assert re.search(r"\?usp=sharing&v=cm-[a-z0-9]{5}$", u2)
 
     hdr = auth_headers(register_user(client, "rlink@example.com")["access_token"])
     bad = client.post(
@@ -224,4 +233,61 @@ def test_configurable_max_companies_per_campaign(client, db_session):
         headers=user_hdr,
     )
     assert over.status_code == 400
+
+
+def test_previously_sent_tags_across_campaigns_without_blocking(client, db_session):
+    from datetime import datetime, timezone
+    from tests.conftest import auth_headers, register_user
+    from app.models.campaign import Campaign
+    from app.models.contact import Contact
+    from app.models.delivery import SentEmail
+    from app.models.draft import EmailDraft
+    from app.models.research import Company
+
+    reg = register_user(client, "priorsent@example.com", full_name="Prior Tester")
+    hdr = auth_headers(reg["access_token"])
+    ws_id = reg["user"]["workspace_id"]
+    uid = reg["user"]["id"]
+
+    # Campaign 1: already sent to Hannah at onetriangle.ai
+    c1 = Campaign(workspace_id=ws_id, user_id=uid, name="Camp 1", natural_language_prompt="Find AI startups in US")
+    c2 = Campaign(workspace_id=ws_id, user_id=uid, name="Camp 2", natural_language_prompt="Find AI startups in US again")
+    db_session.add_all([c1, c2])
+    db_session.flush()
+
+    co1 = Company(workspace_id=ws_id, user_id=uid, campaign_id=c1.id, name="OneTriangle", website="https://onetriangle.ai", normalized_domain="onetriangle.ai")
+    co2 = Company(workspace_id=ws_id, user_id=uid, campaign_id=c2.id, name="OneTriangle", website="https://onetriangle.ai", normalized_domain="onetriangle.ai")
+    db_session.add_all([co1, co2])
+    db_session.flush()
+
+    ct1 = Contact(workspace_id=ws_id, user_id=uid, campaign_id=c1.id, company_id=co1.id, full_name="Hannah Chung", role_title="CEO", email="hannah@onetriangle.ai", email_verification_status="verified")
+    ct2 = Contact(workspace_id=ws_id, user_id=uid, campaign_id=c2.id, company_id=co2.id, full_name="Hannah Chung", role_title="CEO", email="hannah@onetriangle.ai", email_verification_status="verified")
+    db_session.add_all([ct1, ct2])
+    db_session.flush()
+
+    d1 = EmailDraft(workspace_id=ws_id, user_id=uid, campaign_id=c1.id, company_id=co1.id, contact_id=ct1.id, subject="Subj 1", body="Hi Hannah,\n\nNote 1.\n\nBest,\nPrior", content_hash="h1", word_count=10, status="SENT")
+    d2 = EmailDraft(workspace_id=ws_id, user_id=uid, campaign_id=c2.id, company_id=co2.id, contact_id=ct2.id, subject="Subj 2", body="Hi Hannah,\n\nNote 2.\n\nBest,\nPrior", content_hash="h2", word_count=10, status="AWAITING_APPROVAL")
+    db_session.add_all([d1, d2])
+    db_session.flush()
+
+    db_session.add(SentEmail(
+        workspace_id=ws_id, user_id=uid, campaign_id=c1.id, email_draft_id=d1.id, contact_id=ct1.id,
+        sender_email="me@example.com", recipient_email="hannah@onetriangle.ai",
+        subject="Subj 1", body="Hi Hannah", idempotency_key="prior-test-1", provider="smtp",
+        delivery_status="sent", sent_at=datetime.now(timezone.utc),
+    ))
+    db_session.commit()
+
+    # Draft in Campaign 2 is tagged as previously sent to both company and person, while Campaign 1 draft doesn't self-tag
+    drafts = {d["id"]: d for d in client.get("/api/v1/drafts", headers=hdr).json()}
+    assert drafts[d1.id]["previously_sent_to_company"] is False
+    assert drafts[d1.id]["previously_sent_to_person"] is False
+    assert drafts[d2.id]["previously_sent_to_company"] is True
+    assert drafts[d2.id]["previously_sent_to_person"] is True
+
+    # Lead in Campaign 2 also shows both previously-sent flags
+    leads = {l["id"]: l for l in client.get(f"/api/v1/leads?campaign_id={c2.id}", headers=hdr).json()}
+    assert leads[co2.id]["previously_sent_to_company"] is True
+    assert leads[co2.id]["previously_sent_to_person"] is True
+
 

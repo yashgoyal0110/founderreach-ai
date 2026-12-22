@@ -173,6 +173,10 @@ export interface LeadSummary {
   contacts_count: number;
   sources: string[];
   created_at: string;
+  previously_sent_to_company?: boolean;
+  previously_sent_to_company_count?: number;
+  previously_sent_to_person?: boolean;
+  previously_sent_to_person_count?: number;
 }
 
 export interface EmailDraftItem {
@@ -206,6 +210,10 @@ export interface EmailDraftItem {
   status: string;
   created_at: string;
   updated_at: string;
+  previously_sent_to_company?: boolean;
+  previously_sent_to_company_count?: number;
+  previously_sent_to_person?: boolean;
+  previously_sent_to_person_count?: number;
 }
 
 export interface AnalyticsOverview {

@@ -162,6 +162,20 @@ export default function EmailReviewPage() {
                       <StatusBadge status={d.status} />
                     </div>
                     <p className="mt-0.5 text-muted-foreground truncate">{d.contact_name} · {d.subject}</p>
+                    {(d.previously_sent_to_company || d.previously_sent_to_person) && (
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {d.previously_sent_to_company && (
+                          <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                            Previously Sent · Company
+                          </span>
+                        )}
+                        {d.previously_sent_to_person && (
+                          <span className="inline-flex items-center rounded-full border border-orange-500/35 bg-orange-500/12 px-2 py-0.5 text-[10px] font-medium text-orange-800 dark:text-orange-300">
+                            Previously Sent · Person
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))
               )}
