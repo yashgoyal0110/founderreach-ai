@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import { Eye, EyeOff, KeyRound } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, KeyRound, RefreshCw, Ticket } from "lucide-react";
 import { ApiError, apiRequest } from "@/lib/api";
 import { AlertBanner, Button, Card, CardContent, CardHeader, CardTitle, Input } from "@/components/ui/primitives";
 import { InlineLoader } from "@/components/ui/KestrelLoader";
@@ -17,11 +17,15 @@ export interface AdminUser {
   campaign_count: number;
   sent_email_count: number;
   total_tokens_used: number;
+  login_token?: string | null;
 }
 
 export function AdminUsersCard({ users, onReload }: { users: AdminUser[]; onReload: () => void }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pwdUserId, setPwdUserId] = useState<string | null>(null);
+  const [tokenUserId, setTokenUserId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [rotatingId, setRotatingId] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [pwdSaving, setPwdSaving] = useState(false);
@@ -70,6 +74,28 @@ export function AdminUsersCard({ users, onReload }: { users: AdminUser[]; onRelo
       setError(err instanceof ApiError ? err.detail : "Could not update password");
     } finally {
       setPwdSaving(false);
+    }
+  };
+
+  const copyUserToken = async (user: AdminUser) => {
+    if (!user.login_token || typeof navigator === "undefined" || !navigator.clipboard) return;
+    await navigator.clipboard.writeText(user.login_token);
+    setCopiedId(user.id);
+    setTimeout(() => setCopiedId((cur) => (cur === user.id ? null : cur)), 2000);
+  };
+
+  const rotateUserToken = async (user: AdminUser) => {
+    setError("");
+    setNotice("");
+    setRotatingId(user.id);
+    try {
+      await apiRequest(`/admin/users/${user.id}/rotate-token`, { method: "POST" });
+      setNotice(`Rotated access token for ${user.email}. Previous token is now invalid.`);
+      onReload();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Could not rotate token");
+    } finally {
+      setRotatingId(null);
     }
   };
 
@@ -130,6 +156,9 @@ export function AdminUsersCard({ users, onReload }: { users: AdminUser[]; onRelo
                   <td className="py-2.5 pr-3">{u.total_tokens_used.toLocaleString()}</td>
                   <td className="py-2.5 text-right">
                     <div className="inline-flex items-center justify-end gap-2">
+                      <Button variant="outline" size="sm" disabled={busyId === u.id} onClick={() => setTokenUserId((cur) => (cur === u.id ? null : u.id))}>
+                        <Ticket className="h-3.5 w-3.5" />Token
+                      </Button>
                       <Button variant="outline" size="sm" disabled={busyId === u.id} onClick={() => openPasswordForm(u.id)}>
                         <KeyRound className="h-3.5 w-3.5" />Password
                       </Button>
@@ -139,6 +168,29 @@ export function AdminUsersCard({ users, onReload }: { users: AdminUser[]; onRelo
                     </div>
                   </td>
                 </tr>
+                {tokenUserId === u.id && (
+                  <tr className="bg-primary/[0.04]">
+                    <td colSpan={7} className="px-3 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="min-w-0">
+                          <span className="text-muted-foreground">Login Token for </span>
+                          <span className="font-medium text-foreground">{u.email}: </span>
+                          <code className="ml-1 rounded bg-background px-2 py-0.5 font-mono text-primary border border-border break-all">
+                            {u.login_token || "Not generated"}
+                          </code>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Button type="button" size="sm" variant="outline" disabled={!u.login_token} onClick={() => copyUserToken(u)}>
+                            {copiedId === u.id ? <><Check className="h-3.5 w-3.5 text-emerald-600" /> Copied</> : <><Copy className="h-3.5 w-3.5" /> Copy</>}
+                          </Button>
+                          <Button type="button" size="sm" variant="outline" disabled={rotatingId === u.id} onClick={() => rotateUserToken(u)}>
+                            {rotatingId === u.id ? <InlineLoader /> : <RefreshCw className="h-3.5 w-3.5" />} Regenerate
+                          </Button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                )}
                 {pwdUserId === u.id && (
                   <tr className="bg-muted/35">
                     <td colSpan={7} className="px-3 py-3">

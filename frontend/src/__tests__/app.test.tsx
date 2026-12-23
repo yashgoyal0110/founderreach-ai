@@ -148,5 +148,17 @@ describe("Kestrel Frontend Core Flows", () => {
     expect(filterAndSortDrafts(mixed, "SENT").map((d) => d.id)).toEqual(["sent"]);
     expect(filterAndSortDrafts(mixed, "REJECTED").map((d) => d.id)).toEqual(["rej"]);
     expect(pickNextAwaitingDraft(mixed, "await-new")?.id).toBe("await-old");
+
+    // Unique-only filtering inside Awaiting Approval (both company & person, company only, person only)
+    const withPrior: EmailDraftItem[] = [
+      { ...mk("fresh", "AWAITING_APPROVAL", "2026-12-21T15:00:00Z"), previously_sent_to_company: false, previously_sent_to_person: false },
+      { ...mk("same-co", "AWAITING_APPROVAL", "2026-12-21T14:00:00Z"), previously_sent_to_company: true, previously_sent_to_person: false },
+      { ...mk("same-person", "AWAITING_APPROVAL", "2026-12-21T13:00:00Z"), previously_sent_to_company: false, previously_sent_to_person: true },
+      { ...mk("same-both", "AWAITING_APPROVAL", "2026-12-21T12:00:00Z"), previously_sent_to_company: true, previously_sent_to_person: true },
+    ];
+    expect(filterAndSortDrafts(withPrior, "AWAITING_APPROVAL", { uniqueFilter: "UNIQUE_BOTH" }).map((d) => d.id)).toEqual(["fresh"]);
+    expect(filterAndSortDrafts(withPrior, "AWAITING_APPROVAL", { uniqueFilter: "UNIQUE_COMPANY" }).map((d) => d.id)).toEqual(["fresh", "same-person"]);
+    expect(filterAndSortDrafts(withPrior, "AWAITING_APPROVAL", { uniqueFilter: "UNIQUE_PERSON" }).map((d) => d.id)).toEqual(["fresh", "same-co"]);
+    expect(pickNextAwaitingDraft(withPrior, "same-co", "UNIQUE_BOTH")?.id).toBe("fresh");
   });
 });

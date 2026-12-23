@@ -70,3 +70,4 @@ class AdminUserSummary(BaseModel):
     total_tokens_used: int
     created_at: datetime
     last_login_at: datetime | None
+    login_token: str | None = None

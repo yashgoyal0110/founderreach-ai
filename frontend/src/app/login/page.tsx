@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Compass } from "lucide-react";
+import { Compass, KeyRound, Mail } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { apiRequest, ApiError } from "@/lib/api";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from "@/components/ui/primitives";
@@ -10,9 +10,11 @@ import { InlineLoader } from "@/components/ui/KestrelLoader";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, loginWithToken } = useAuth();
+  const [authTab, setAuthTab] = useState<"credentials" | "token">("credentials");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [accessToken, setAccessToken] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -31,6 +33,20 @@ export default function LoginPage() {
       router.push("/dashboard");
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Invalid credentials");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTokenLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      await loginWithToken(accessToken);
+      router.push("/dashboard");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Invalid access token");
     } finally {
       setBusy(false);
     }
@@ -78,33 +94,86 @@ export default function LoginPage() {
           </div>
           <CardTitle className="text-lg">{resetMode ? "Reset Password" : "Sign in to your workspace"}</CardTitle>
           <CardDescription>
-            {resetMode ? "Request a reset token and set a new password." : "Enter the email and password provided by your administrator."}
+            {resetMode
+              ? "Request a reset token and set a new password."
+              : authTab === "credentials"
+                ? "Enter the email and password provided by your administrator."
+                : "Paste the personal access token provided by your administrator."}
           </CardDescription>
         </CardHeader>
         <CardContent>
           {error && <div className="mb-4 rounded-lg bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300">{error}</div>}
           {resetMsg && <div className="mb-4 rounded-lg bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300 break-all">{resetMsg}</div>}
 
+          {!resetMode && (
+            <div className="mb-4 grid grid-cols-2 rounded-lg border border-border bg-muted/40 p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => { setAuthTab("credentials"); setError(""); }}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 font-medium transition-colors ${
+                  authTab === "credentials" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Mail className="h-3.5 w-3.5" /> Email &amp; Password
+              </button>
+              <button
+                type="button"
+                onClick={() => { setAuthTab("token"); setError(""); }}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 font-medium transition-colors ${
+                  authTab === "token" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <KeyRound className="h-3.5 w-3.5" /> Access Token
+              </button>
+            </div>
+          )}
+
           {!resetMode ? (
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label className="text-xs font-medium text-muted-foreground">Email</label>
-                <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="mt-1" />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-muted-foreground">Password</label>
-                <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required className="mt-1" />
-              </div>
-              <Button type="submit" disabled={busy} className="w-full">
-                {busy ? <><InlineLoader /> Signing in...</> : "Sign In"}
-              </Button>
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <button type="button" onClick={() => setResetMode(true)} className="hover:text-primary">
-                  Forgot password?
-                </button>
-                <span>Invite-only access</span>
-              </div>
-            </form>
+            authTab === "credentials" ? (
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">Email</label>
+                  <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="mt-1" />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">Password</label>
+                  <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required className="mt-1" />
+                </div>
+                <Button type="submit" disabled={busy} className="w-full">
+                  {busy ? <><InlineLoader /> Signing in...</> : "Sign In"}
+                </Button>
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <button type="button" onClick={() => setResetMode(true)} className="hover:text-primary">
+                    Forgot password?
+                  </button>
+                  <span>Invite-only access</span>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleTokenLogin} className="space-y-4">
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">Personal Access Token</label>
+                  <Input
+                    type="password"
+                    value={accessToken}
+                    onChange={(e) => setAccessToken(e.target.value)}
+                    placeholder="Paste token (kst_...)"
+                    autoComplete="off"
+                    required
+                    className="mt-1 font-mono text-xs"
+                  />
+                </div>
+                <Button type="submit" disabled={busy || accessToken.trim().length < 12} className="w-full">
+                  {busy ? <><InlineLoader /> Signing in...</> : "Sign In with Token"}
+                </Button>
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <button type="button" onClick={() => setAuthTab("credentials")} className="hover:text-primary">
+                    Use email &amp; password instead
+                  </button>
+                  <span>Invite-only access</span>
+                </div>
+              </form>
+            )
           ) : (
             <form onSubmit={handleConfirmReset} className="space-y-3">
               <div>

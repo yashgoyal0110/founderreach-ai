@@ -26,6 +26,7 @@ from app.schemas.auth import (
     PasswordResetConfirm,
     PasswordResetRequest,
     RegisterRequest,
+    TokenLoginRequest,
     UserProfileUpdate,
     UserResponse,
 )
@@ -92,6 +93,27 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
         raise HTTPException(status_code=403, detail="No active workspace found.")
     user.last_login_at = datetime.now(timezone.utc)
     record_audit_log(db, action="auth.login", resource_type="user", resource_id=user.id, workspace_id=ws.id, actor_user_id=user.id, ip_address=request.client.host if request.client else None)
+    db.commit()
+    access, refresh = create_access_token(user.id, ws.id, user.role), create_refresh_token(user.id, ws.id, user.role)
+    _set_cookies(response, access, refresh)
+    return AuthResponse(access_token=access, user=_to_user_resp(user, ws))
+
+
+@router.post("/token-login", response_model=AuthResponse)
+def token_login(payload: TokenLoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    raw = payload.token.strip()
+    token_hash = sha256_hex(raw)
+    user = db.execute(select(User).where(User.login_token_hash == token_hash, User.deleted_at.is_(None))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid access token.")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is disabled.")
+    mem = db.execute(select(Membership).where(Membership.user_id == user.id)).scalars().first()
+    ws = db.get(Workspace, mem.workspace_id) if mem else None
+    if not ws:
+        raise HTTPException(status_code=403, detail="No active workspace found.")
+    user.last_login_at = datetime.now(timezone.utc)
+    record_audit_log(db, action="auth.token_login", resource_type="user", resource_id=user.id, workspace_id=ws.id, actor_user_id=user.id, ip_address=request.client.host if request.client else None)
     db.commit()
     access, refresh = create_access_token(user.id, ws.id, user.role), create_refresh_token(user.id, ws.id, user.role)
     _set_cookies(response, access, refresh)

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, require_super_admin
 from app.core.database import get_db
-from app.core.security import hash_password
+from app.core.security import decrypt_secret, generate_user_login_token, hash_password
 from app.models.auth import Membership, PasswordResetToken, User, Workspace
 from app.models.campaign import Campaign
 from app.models.delivery import SentEmail
@@ -123,6 +123,21 @@ def update_writing_policy(payload: AdminWritingPolicyUpdate, ctx: AuthContext = 
     return get_active_writing_policy(db)
 
 
+def _ensure_user_login_token(db: Session, user: User) -> str:
+    if user.login_token_encrypted and user.login_token_hash:
+        try:
+            tok = decrypt_secret(user.login_token_encrypted)
+            if tok:
+                return tok
+        except ValueError:
+            pass
+    raw, tok_hash, tok_enc = generate_user_login_token()
+    user.login_token_hash = tok_hash
+    user.login_token_encrypted = tok_enc
+    db.flush()
+    return raw
+
+
 @router.post("/users", response_model=AdminUserSummary, status_code=status.HTTP_201_CREATED)
 def create_user_by_admin(
     payload: AdminCreateUserRequest,
@@ -135,6 +150,7 @@ def create_user_by_admin(
         raise HTTPException(status_code=409, detail="A user with this email already exists.")
 
     name = (payload.full_name or email.split("@")[0].replace(".", " ").title()).strip() or "Workspace User"
+    raw_token, tok_hash, tok_enc = generate_user_login_token()
     user = User(
         email=email,
         full_name=name,
@@ -143,6 +159,8 @@ def create_user_by_admin(
         is_active=True,
         is_verified=True,
         daily_send_limit=payload.daily_send_limit,
+        login_token_hash=tok_hash,
+        login_token_encrypted=tok_enc,
     )
     db.add(user)
     db.flush()
@@ -169,6 +187,7 @@ def create_user_by_admin(
         is_active=user.is_active, daily_send_limit=user.daily_send_limit,
         campaign_count=0, sent_email_count=0, total_tokens_used=0,
         created_at=user.created_at, last_login_at=user.last_login_at,
+        login_token=raw_token,
     )
 
 
@@ -176,7 +195,12 @@ def create_user_by_admin(
 def list_users_for_admin(ctx: AuthContext = Depends(require_super_admin), db: Session = Depends(get_db)):
     users = db.execute(select(User).where(User.deleted_at.is_(None)).order_by(User.created_at.desc())).scalars().all()
     out = []
+    dirty = False
     for u in users:
+        had_token = bool(u.login_token_hash and u.login_token_encrypted)
+        login_tok = _ensure_user_login_token(db, u)
+        if not had_token:
+            dirty = True
         c_cnt = int(db.execute(select(func.count(Campaign.id)).where(Campaign.user_id == u.id, Campaign.deleted_at.is_(None))).scalar() or 0)
         s_cnt = int(db.execute(select(func.count(SentEmail.id)).where(SentEmail.user_id == u.id, SentEmail.delivery_status == "sent")).scalar() or 0)
         tok = int(
@@ -190,7 +214,10 @@ def list_users_for_admin(ctx: AuthContext = Depends(require_super_admin), db: Se
             id=u.id, email=u.email, full_name=u.full_name, role=u.role, is_active=u.is_active,
             daily_send_limit=u.daily_send_limit, campaign_count=c_cnt, sent_email_count=s_cnt,
             total_tokens_used=tok, created_at=u.created_at, last_login_at=u.last_login_at,
+            login_token=login_tok,
         ))
+    if dirty:
+        db.commit()
     return out
 
 
@@ -239,6 +266,30 @@ def change_user_password_by_admin(
     )
     db.commit()
     return {"status": "password_updated", "id": user.id, "email": user.email}
+
+
+@router.post("/users/{user_id}/rotate-token")
+def rotate_user_login_token(
+    user_id: str,
+    ctx: AuthContext = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.execute(select(User).where(User.id == user_id, User.deleted_at.is_(None))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    raw, tok_hash, tok_enc = generate_user_login_token()
+    user.login_token_hash = tok_hash
+    user.login_token_encrypted = tok_enc
+    record_audit_log(
+        db,
+        action="admin.user_token_rotated",
+        resource_type="user",
+        resource_id=user.id,
+        actor_user_id=ctx.user.id,
+        details={"target_email": user.email},
+    )
+    db.commit()
+    return {"status": "token_rotated", "id": user.id, "email": user.email, "login_token": raw}
 
 
 @router.get("/metrics")

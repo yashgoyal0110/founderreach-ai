@@ -60,6 +60,14 @@ def decrypt_secret(ciphertext: str) -> str:
         raise ValueError("Unable to decrypt stored secret with current master key") from exc
 
 
+def generate_user_login_token() -> tuple[str, str, str]:
+    """Generates a pasteable access token (kst_...), its SHA-256 hash, and encrypted copy for admin display."""
+    raw = f"kst_{secrets.token_urlsafe(24)}"
+    token_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    token_encrypted = encrypt_secret(raw)
+    return raw, token_hash, token_encrypted
+
+
 def create_access_token(subject: str, workspace_id: str, role: str, extra: dict[str, Any] | None = None) -> str:
     settings = get_settings()
     now = datetime.now(timezone.utc)

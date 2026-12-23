@@ -3,24 +3,27 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest, ApiError } from "@/lib/api";
 import type { EmailDraftItem } from "@/lib/types";
-import { countDraftStatuses, filterAndSortDrafts, pickNextAwaitingDraft, sortDraftsForQueue, type DraftStatusFilter } from "@/lib/draft-queue";
-import { AlertBanner, Card, CardContent, CardHeader, CardTitle, EmptyState, StatusBadge } from "@/components/ui/primitives";
+import {
+  countDraftStatuses,
+  countUniqueDrafts,
+  filterAndSortDrafts,
+  pickNextAwaitingDraft,
+  sortDraftsForQueue,
+  type DraftStatusFilter,
+  type DraftUniqueFilter,
+} from "@/lib/draft-queue";
+import { AlertBanner, Card, CardContent, CardHeader, EmptyState, StatusBadge } from "@/components/ui/primitives";
 import { KestrelLoader } from "@/components/ui/KestrelLoader";
 import { Toast, type ToastMessage } from "@/components/ui/Toast";
 import { DraftDetailPane } from "@/components/review/DraftDetailPane";
-
-const FILTER_OPTIONS: { id: DraftStatusFilter; label: string }[] = [
-  { id: "ALL", label: "All" },
-  { id: "AWAITING_APPROVAL", label: "Awaiting" },
-  { id: "MANUAL_REVIEW", label: "Manual Review" },
-  { id: "SENT", label: "Sent" },
-  { id: "REJECTED", label: "Rejected" },
-];
+import { DraftQueueFilterBar } from "@/components/review/DraftQueueFilterBar";
 
 export default function EmailReviewPage() {
   const [drafts, setDrafts] = useState<EmailDraftItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<DraftStatusFilter>("ALL");
+  const [uniqueFilter, setUniqueFilter] = useState<DraftUniqueFilter>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -47,7 +50,7 @@ export default function EmailReviewPage() {
     setDrafts(sorted);
 
     if (opts?.advanceFromId) {
-      const nextAwaiting = pickNextAwaitingDraft(sorted, opts.advanceFromId);
+      const nextAwaiting = pickNextAwaitingDraft(sorted, opts.advanceFromId, uniqueFilter);
       if (nextAwaiting) {
         select(nextAwaiting);
         if (typeof window !== "undefined") {
@@ -57,7 +60,7 @@ export default function EmailReviewPage() {
       return sorted;
     }
 
-    const visible = filterAndSortDrafts(sorted, statusFilter);
+    const visible = filterAndSortDrafts(sorted, statusFilter, { uniqueFilter, search: searchQuery });
     const match = (selectedId && visible.find((d) => d.id === selectedId)) || visible[0] || sorted[0] || null;
     if (match) select(match);
     return sorted;
@@ -69,14 +72,41 @@ export default function EmailReviewPage() {
   }, []);
 
   const counts = useMemo(() => countDraftStatuses(drafts), [drafts]);
-  const visibleDrafts = useMemo(() => filterAndSortDrafts(drafts, statusFilter), [drafts, statusFilter]);
+  const uniqueCounts = useMemo(() => countUniqueDrafts(drafts, statusFilter), [drafts, statusFilter]);
+  const visibleDrafts = useMemo(
+    () => filterAndSortDrafts(drafts, statusFilter, { uniqueFilter, search: searchQuery }),
+    [drafts, statusFilter, uniqueFilter, searchQuery],
+  );
 
-  const handleFilterChange = (next: DraftStatusFilter) => {
-    setStatusFilter(next);
-    const nextList = filterAndSortDrafts(drafts, next);
+  const syncSelectionForFilters = (nextStatus: DraftStatusFilter, nextUnique: DraftUniqueFilter, nextSearch: string) => {
+    const nextList = filterAndSortDrafts(drafts, nextStatus, { uniqueFilter: nextUnique, search: nextSearch });
     if (nextList.length > 0 && !nextList.some((d) => d.id === selectedId)) {
       select(nextList[0]);
     }
+  };
+
+  const handleFilterChange = (next: DraftStatusFilter) => {
+    const nextUnique = next === "SENT" || next === "REJECTED" ? "ALL" : uniqueFilter;
+    setStatusFilter(next);
+    setUniqueFilter(nextUnique);
+    syncSelectionForFilters(next, nextUnique, searchQuery);
+  };
+
+  const handleUniqueChange = (next: DraftUniqueFilter) => {
+    setUniqueFilter(next);
+    syncSelectionForFilters(statusFilter, next, searchQuery);
+  };
+
+  const handleSearchChange = (q: string) => {
+    setSearchQuery(q);
+    syncSelectionForFilters(statusFilter, uniqueFilter, q);
+  };
+
+  const handleResetFilters = () => {
+    setStatusFilter("ALL");
+    setUniqueFilter("ALL");
+    setSearchQuery("");
+    syncSelectionForFilters("ALL", "ALL", "");
   };
 
   const runAction = async (
@@ -122,32 +152,23 @@ export default function EmailReviewPage() {
         <EmptyState title="No drafts awaiting review" description="Launch a campaign to generate audited, personalized outreach drafts." />
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
-          <Card>
-            <CardHeader className="space-y-3">
-              <CardTitle>Draft Queue ({visibleDrafts.length}{statusFilter !== "ALL" ? ` / ${drafts.length}` : ""})</CardTitle>
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter drafts by status">
-                {FILTER_OPTIONS.filter((opt) => opt.id !== "MANUAL_REVIEW" || counts.MANUAL_REVIEW > 0).map((opt) => {
-                  const active = statusFilter === opt.id;
-                  const count = counts[opt.id];
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleFilterChange(opt.id)}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                        active
-                          ? "border-primary bg-primary/15 text-primary"
-                          : "border-border bg-background text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      <span>{opt.label}</span>
-                      <span className="opacity-75">({count})</span>
-                    </button>
-                  );
-                })}
-              </div>
+          <Card className="overflow-hidden">
+            <CardHeader className="border-b border-border/70 pb-3.5">
+              <DraftQueueFilterBar
+                totalCount={drafts.length}
+                visibleCount={visibleDrafts.length}
+                statusFilter={statusFilter}
+                uniqueFilter={uniqueFilter}
+                searchQuery={searchQuery}
+                statusCounts={counts}
+                uniqueCounts={uniqueCounts}
+                onStatusChange={handleFilterChange}
+                onUniqueChange={handleUniqueChange}
+                onSearchChange={handleSearchChange}
+                onReset={handleResetFilters}
+              />
             </CardHeader>
-            <CardContent className="space-y-2 max-h-[72vh] overflow-y-auto">
+            <CardContent className="space-y-2 max-h-[64vh] overflow-y-auto pt-3">
               {visibleDrafts.length === 0 ? (
                 <p className="py-6 text-center text-xs text-muted-foreground">No drafts match this filter.</p>
               ) : (

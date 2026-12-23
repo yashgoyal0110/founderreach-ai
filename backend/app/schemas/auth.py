@@ -16,6 +16,10 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class TokenLoginRequest(BaseModel):
+    token: str = Field(min_length=12, max_length=256)
+
+
 class PasswordResetRequest(BaseModel):
     email: EmailStr
 

@@ -196,3 +196,43 @@ def test_admin_change_user_password(client, db_session):
     assert self_changed.status_code == 200
     client.cookies.clear()
     assert client.post("/api/v1/auth/login", json={"email": admin["user"]["email"], "password": "AdminNewPass99!"}).status_code == 200
+
+
+def test_user_access_token_login_and_rotation(client, db_session):
+    admin = create_super_admin(db_session, client)
+    admin_hdr = auth_headers(admin["access_token"])
+
+    # Admin creates user -> receives a pasteable kst_... login token automatically
+    created = client.post(
+        "/api/v1/admin/users",
+        json={"email": "tokenuser@example.com", "password": "TokenUserPass1!", "full_name": "Token User", "role": "user"},
+        headers=admin_hdr,
+    )
+    assert created.status_code == 201, created.text
+    uid = created.json()["id"]
+    tok1 = created.json()["login_token"]
+    assert tok1 and tok1.startswith("kst_")
+
+    # User signs in using pasted token
+    client.cookies.clear()
+    tlog = client.post("/api/v1/auth/token-login", json={"token": tok1})
+    assert tlog.status_code == 200, tlog.text
+    assert tlog.json()["user"]["email"] == "tokenuser@example.com"
+    assert client.get("/api/v1/auth/me", headers=auth_headers(tlog.json()["access_token"])).status_code == 200
+
+    # Email & password login remains valid as default
+    client.cookies.clear()
+    plog = client.post("/api/v1/auth/login", json={"email": "tokenuser@example.com", "password": "TokenUserPass1!"})
+    assert plog.status_code == 200
+
+    # Invalid token rejected
+    assert client.post("/api/v1/auth/token-login", json={"token": "kst_invalid_token_value_1234"}).status_code == 401
+
+    # Admin rotates token -> old token fails (401), new token succeeds (200)
+    rot = client.post(f"/api/v1/admin/users/{uid}/rotate-token", headers=admin_hdr)
+    assert rot.status_code == 200
+    tok2 = rot.json()["login_token"]
+    assert tok2 and tok2 != tok1
+    assert client.post("/api/v1/auth/token-login", json={"token": tok1}).status_code == 401
+    assert client.post("/api/v1/auth/token-login", json={"token": tok2}).status_code == 200
+
