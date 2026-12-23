@@ -12,7 +12,7 @@ import {
   type DraftStatusFilter,
   type DraftUniqueFilter,
 } from "@/lib/draft-queue";
-import { AlertBanner, Card, CardContent, CardHeader, EmptyState, StatusBadge } from "@/components/ui/primitives";
+import { Card, CardContent, CardHeader, EmptyState } from "@/components/ui/primitives";
 import { KestrelLoader } from "@/components/ui/KestrelLoader";
 import { Toast, type ToastMessage } from "@/components/ui/Toast";
 import { DraftDetailPane } from "@/components/review/DraftDetailPane";
@@ -28,8 +28,6 @@ export default function EmailReviewPage() {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const dismissToast = useCallback(() => setToast(null), []);
@@ -114,7 +112,7 @@ export default function EmailReviewPage() {
     successMsg: string,
     opts?: { advanceFromId?: string; toastTitle?: string },
   ) => {
-    setBusy(true); setError(""); setNotice("");
+    setBusy(true);
     try {
       await fn();
       const updated = await load({ advanceFromId: opts?.advanceFromId });
@@ -124,11 +122,9 @@ export default function EmailReviewPage() {
           ? `${successMsg} Showing next awaiting draft (${remainingAwaiting} left).`
           : `${successMsg} All awaiting drafts have been reviewed.`
         : successMsg;
-      setNotice(fullMsg);
       showToast("success", opts?.toastTitle || "Success", fullMsg);
     } catch (err) {
       const msg = err instanceof ApiError ? err.detail : "Action failed";
-      setError(msg);
       showToast("error", "Action Blocked", msg);
     } finally {
       setBusy(false);
@@ -137,23 +133,58 @@ export default function EmailReviewPage() {
 
   const selected = drafts.find((d) => d.id === selectedId) || null;
 
+  const statusDot = (status: string) => {
+    if (status === "AWAITING_APPROVAL") return "bg-amber-500";
+    if (status === "SENT") return "bg-emerald-500";
+    if (status === "REJECTED") return "bg-rose-400";
+    if (status === "MANUAL_REVIEW") return "bg-orange-500";
+    return "bg-primary";
+  };
+
+  const statusLabel = (status: string) => {
+    if (status === "AWAITING_APPROVAL") return "Awaiting";
+    if (status === "MANUAL_REVIEW") return "Review";
+    if (status === "SENT") return "Sent";
+    if (status === "REJECTED") return "Rejected";
+    if (status === "APPROVED") return "Approved";
+    return status.toLowerCase();
+  };
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Email Review & Approval</h1>
-        <p className="text-sm text-muted-foreground">Inspect evidence links and audit scores, edit drafts, explicitly approve, and send through your connected inbox.</p>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Email Review</h1>
+          <p className="text-xs text-muted-foreground">Review, edit, and send personalized founder outreach.</p>
+        </div>
+        {!loading && drafts.length > 0 && (
+          <div className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-amber-500" />
+              <strong className="font-semibold text-foreground">{counts.AWAITING_APPROVAL}</strong> Awaiting
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              <strong className="font-semibold text-foreground">{counts.SENT}</strong> Sent
+            </span>
+            {counts.REJECTED > 0 && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-rose-400" />
+                <strong className="font-semibold text-foreground">{counts.REJECTED}</strong> Rejected
+              </span>
+            )}
+          </div>
+        )}
       </div>
-      {error && <AlertBanner tone="red" title="Action Blocked" message={error} />}
-      {notice && <AlertBanner tone="green" title="Done" message={notice} />}
 
       {loading ? (
         <KestrelLoader label="Loading outreach drafts..." />
       ) : drafts.length === 0 ? (
         <EmptyState title="No drafts awaiting review" description="Launch a campaign to generate audited, personalized outreach drafts." />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-3">
-          <Card className="overflow-hidden">
-            <CardHeader className="border-b border-border/70 pb-3.5">
+        <div className="grid items-start gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
+          <Card className="overflow-hidden lg:sticky lg:top-4">
+            <CardHeader className="border-b border-border/70 p-3.5">
               <DraftQueueFilterBar
                 totalCount={drafts.length}
                 visibleCount={visibleDrafts.length}
@@ -168,37 +199,50 @@ export default function EmailReviewPage() {
                 onReset={handleResetFilters}
               />
             </CardHeader>
-            <CardContent className="space-y-2 max-h-[64vh] overflow-y-auto pt-3">
+            <CardContent className="p-0 max-h-[70vh] overflow-y-auto divide-y divide-border/60">
               {visibleDrafts.length === 0 ? (
-                <p className="py-6 text-center text-xs text-muted-foreground">No drafts match this filter.</p>
+                <p className="py-10 text-center text-xs text-muted-foreground">No drafts match this filter.</p>
               ) : (
-                visibleDrafts.map((d) => (
-                  <div
-                    key={d.id}
-                    onClick={() => select(d)}
-                    className={`cursor-pointer rounded-md border p-3 text-xs ${d.id === selectedId ? "border-primary bg-primary/5" : "border-border hover:bg-muted/50"}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-sm truncate">{d.company_name}</span>
-                      <StatusBadge status={d.status} />
-                    </div>
-                    <p className="mt-0.5 text-muted-foreground truncate">{d.contact_name} · {d.subject}</p>
-                    {(d.previously_sent_to_company || d.previously_sent_to_person) && (
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        {d.previously_sent_to_company && (
-                          <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
-                            Previously Sent · Company
-                          </span>
-                        )}
-                        {d.previously_sent_to_person && (
-                          <span className="inline-flex items-center rounded-full border border-orange-500/35 bg-orange-500/12 px-2 py-0.5 text-[10px] font-medium text-orange-800 dark:text-orange-300">
-                            Previously Sent · Person
-                          </span>
-                        )}
+                visibleDrafts.map((d) => {
+                  const isSelected = d.id === selectedId;
+                  return (
+                    <button
+                      type="button"
+                      key={d.id}
+                      onClick={() => select(d)}
+                      className={`w-full text-left px-3.5 py-3 transition-colors border-l-2 ${
+                        isSelected
+                          ? "border-l-primary bg-primary/[0.06]"
+                          : "border-l-transparent hover:bg-muted/45"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[13px] text-foreground truncate">{d.company_name}</span>
+                        <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-muted-foreground">
+                          <span className={`h-1.5 w-1.5 rounded-full ${statusDot(d.status)}`} />
+                          {statusLabel(d.status)}
+                        </span>
                       </div>
-                    )}
-                  </div>
-                ))
+                      <p className="mt-0.5 text-xs text-muted-foreground truncate">
+                        <span className="text-foreground/80">{d.contact_name}</span> · {d.subject}
+                      </p>
+                      {(d.previously_sent_to_company || d.previously_sent_to_person) && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {d.previously_sent_to_company && (
+                            <span className="inline-flex items-center rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                              Previously Sent · Company
+                            </span>
+                          )}
+                          {d.previously_sent_to_person && (
+                            <span className="inline-flex items-center rounded-full bg-orange-500/12 px-1.5 py-0.5 text-[10px] font-medium text-orange-800 dark:text-orange-300">
+                              Previously Sent · Person
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })
               )}
             </CardContent>
           </Card>
