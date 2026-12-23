@@ -38,7 +38,7 @@ def _run_user_flow(client, db, *, email: str, name: str, company: str, domain: s
         f"My background in Python and PostgreSQL aligns directly with the backend infrastructure work your team described. "
         f"I have shipped reliable backend APIs and data pipelines and am looking for an engineering role where I can "
         f"contribute to core product velocity immediately.\n\n"
-        f"Would you have ten minutes next week for a brief conversation?\n\nBest,\n{name}"
+        f"Would you have ten minutes this week for a brief conversation?\n\nBest,\n{name}"
     )
     disc = DiscoveryOutputSchema(companies=[DiscoveredCompanySchema(name=company, website=f"https://{domain}", industry="AI", discovery_source_url=src)])
     res = CompanyResearchOutputSchema(summary=f"{company} cloud systems", verified_facts=[EvidenceItemSchema(source_url=src, extracted_claim="Scalable cloud systems")])

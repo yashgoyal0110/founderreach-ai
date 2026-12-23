@@ -19,6 +19,7 @@ DEFAULT_FORBIDDEN_PHRASES = [
     "leverage my skills",
     "hit the ground running",
     "dream company",
+    "next week",
 ]
 
 DEFAULT_WRITING_SYSTEM_PROMPT = (
@@ -26,7 +27,8 @@ DEFAULT_WRITING_SYSTEM_PROMPT = (
     "and engineering leaders. Every company claim must come strictly from verified company evidence with source URLs, "
     "and every candidate claim must come strictly from the candidate's explicit resume profile. "
     "Never use em dashes or double hyphens. Never use generic AI openings, fake compliments, exaggerated enthusiasm, "
-    "corporate buzzwords, or invented familiarity. Keep the email between 70 and 130 words."
+    "corporate buzzwords, or invented familiarity. Never ask to schedule a call 'next week'; always suggest 'this week' "
+    "or 'as per your availability'. Keep the email between 70 and 130 words."
 )
 
 DEFAULT_WRITING_POLICY = {

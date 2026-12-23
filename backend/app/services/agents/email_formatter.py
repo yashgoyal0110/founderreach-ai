@@ -45,6 +45,24 @@ INLINE_CLOSING_RE = re.compile(
 )
 
 
+NEXT_WEEK_RE = re.compile(
+    r"\b(?:(?:sometime|early|later|anytime)\s+)?next\s+week\b",
+    re.IGNORECASE,
+)
+
+
+def sanitize_scheduling_phrases(text: str) -> str:
+    """Replaces any 'next week' scheduling phrasing with 'this week or as per your availability'."""
+    if not text:
+        return ""
+
+    def _repl(match: re.Match[str]) -> str:
+        raw = match.group(0)
+        return "This week or as per your availability" if raw[:1].isupper() else "this week or as per your availability"
+
+    return NEXT_WEEK_RE.sub(_repl, text)
+
+
 def _clean_text(text: str) -> str:
     if not text:
         return ""
@@ -71,7 +89,7 @@ def normalize_email_layout(body: str, *, recipient_name: str = "", candidate_nam
     Closing,
     Candidate Name
     """
-    text = _clean_text(body)
+    text = sanitize_scheduling_phrases(_clean_text(body))
     if not text:
         return ""
 
@@ -158,7 +176,7 @@ def assemble_formatted_email(
     candidate_name: str = "",
     resume_link_url: str | None = None,
 ) -> str:
-    paras = [_clean_text(p) for p in (body_paragraphs or []) if p and p.strip()]
+    paras = [sanitize_scheduling_phrases(_clean_text(p)) for p in (body_paragraphs or []) if p and p.strip()]
     if salutation.strip() and paras:
         sal = salutation.strip()
         if not sal.endswith(","):

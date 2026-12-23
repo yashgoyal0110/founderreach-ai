@@ -18,7 +18,7 @@ VALID_BODY = (
     "cutting p95 query latency by 42 percent.\n\n"
     "I am looking for a backend engineering internship starting this summer and would be glad to help benchmark your "
     "indexing pipeline or build evaluation tooling for retrieval accuracy.\n\n"
-    "Would you have ten minutes next week to discuss if there is a fit?\n\n"
+    "Would you have ten minutes this week to discuss if there is a fit?\n\n"
     "Best,\nJordan Synthetic"
 )
 

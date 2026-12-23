@@ -4,7 +4,7 @@ import json
 from sqlalchemy.orm import Session
 
 from app.schemas.ai import GeneratedEmailSchema
-from app.services.agents.email_formatter import assemble_formatted_email
+from app.services.agents.email_formatter import assemble_formatted_email, sanitize_scheduling_phrases
 from app.services.gemini_service import gemini_service
 from app.services.settings_service import get_active_writing_policy
 
@@ -42,6 +42,7 @@ def generate_personalized_email(
         "- Ground candidate references strictly in CandidateProfile experience, projects, or explicit skills, listing them in candidate_experience_references.\n"
         "- Never invent familiarity, company announcements, or candidate achievements.\n"
         "- End with one simple, respectful call to action and sign off with the candidate's real name from CandidateProfile.\n"
+        "- For scheduling or asking for a call, NEVER say 'next week'. Always say 'this week' or 'as per your availability'.\n"
         "REQUIRED EMAIL STRUCTURE & FORMATTING:\n"
         "- Populate salutation as a clean greeting line (e.g. 'Hi Maya,').\n"
         "- Populate body_paragraphs as a list of 2 to 3 concise, natural paragraphs:\n"
@@ -82,6 +83,7 @@ def generate_personalized_email(
         campaign_id=campaign_id,
         temperature=0.35,
     )
+    result.suggested_cta = sanitize_scheduling_phrases(result.suggested_cta)
     result.body = assemble_formatted_email(
         salutation=result.salutation,
         body_paragraphs=result.body_paragraphs,

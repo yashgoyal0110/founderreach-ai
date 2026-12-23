@@ -33,7 +33,7 @@ def test_ai_evaluation_dataset_metrics_and_policy_compliance():
                 "cut API latency by 38 percent across 50k daily requests, and I also built DocRAG with PyTorch and Qdrant.\n\n"
                 "I am exploring backend and GenAI internships for the upcoming term and would be glad to help benchmark "
                 "query performance or retrieval recall.\n\n"
-                "Would you have ten minutes next week to connect?\n\n"
+                "Would you have ten minutes this week to connect?\n\n"
                 "Best,\nAarav Synthetic"
             ),
             ["Backend Engineering Intern at DataPulse Synthetic", "DocRAG project"],

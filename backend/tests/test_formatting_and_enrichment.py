@@ -17,6 +17,8 @@ def test_email_formatter_builds_and_normalizes_salutation_body_closing():
     assert len(blocks) >= 4
     assert blocks[0] == "Hi Edward,"
     assert blocks[-1] == "Best,\nYash Goyal"
+    assert "next week" not in formatted.lower()
+    assert "this week or as per your availability" in formatted.lower()
     assert validate_email_layout(formatted) == []
     assert len(validate_email_layout(flat)) >= 1
 
