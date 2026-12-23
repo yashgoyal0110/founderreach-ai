@@ -21,22 +21,70 @@ export function setStoredToken(token: string | null) {
   else window.localStorage.removeItem("fr_access_token");
 }
 
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers || {});
-  const token = getStoredToken();
-  if (token && !headers.has("Authorization")) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
-  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
-  if (!isFormData && !headers.has("Content-Type") && init.body) {
-    headers.set("Content-Type", "application/json");
-  }
+let inflightRefresh: Promise<string | null> | null = null;
 
-  const res = await fetch(`${API_BASE}${path}`, {
+async function trySilentRefresh(): Promise<string | null> {
+  if (!inflightRefresh) {
+    inflightRefresh = (async () => {
+      try {
+        const r = await fetch(`${API_BASE}/auth/refresh`, {
+          method: "POST",
+          credentials: "include",
+        });
+        if (!r.ok) return null;
+        const data = (await r.json()) as { access_token?: string };
+        if (data?.access_token) {
+          setStoredToken(data.access_token);
+          return data.access_token;
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        inflightRefresh = null;
+      }
+    })();
+  }
+  return inflightRefresh;
+}
+
+const NO_REFRESH_PATHS = new Set(["/auth/login", "/auth/token-login", "/auth/refresh", "/auth/register", "/auth/logout"]);
+
+export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const buildHeaders = (tokenOverride?: string | null) => {
+    const headers = new Headers(init.headers || {});
+    const token = tokenOverride !== undefined ? tokenOverride : getStoredToken();
+    if (token && !headers.has("Authorization")) {
+      headers.set("Authorization", `Bearer ${token}`);
+    } else if (tokenOverride) {
+      headers.set("Authorization", `Bearer ${tokenOverride}`);
+    }
+    const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
+    if (!isFormData && !headers.has("Content-Type") && init.body) {
+      headers.set("Content-Type", "application/json");
+    }
+    return headers;
+  };
+
+  let res = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers,
+    headers: buildHeaders(),
     credentials: "include",
   });
+
+  // Automatically refresh session once on 401 so active users are never abruptly logged out
+  if (res.status === 401 && !NO_REFRESH_PATHS.has(path)) {
+    const refreshedToken = await trySilentRefresh();
+    if (refreshedToken) {
+      res = await fetch(`${API_BASE}${path}`, {
+        ...init,
+        headers: buildHeaders(refreshedToken),
+        credentials: "include",
+      });
+    } else {
+      setStoredToken(null);
+    }
+  }
 
   if (res.status === 204) {
     return undefined as T;

@@ -26,8 +26,8 @@ class Settings(BaseSettings):
     # Security & Encryption
     JWT_SECRET_KEY: str = "dev-insecure-jwt-secret-change-in-production-64-chars-minimum"
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
-    REFRESH_TOKEN_EXPIRE_DAYS: int = 14
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 10080
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 30
     COOKIE_SECURE: bool = False
     COOKIE_SAMESITE: str = "lax"
     ENCRYPTION_MASTER_KEY: str = "dev-insecure-encryption-master-key-change-in-production"
