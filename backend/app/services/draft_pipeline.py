@@ -69,6 +69,7 @@ def generate_and_audit_draft_for_contact(
             workspace_id=campaign.workspace_id, user_id=campaign.user_id, campaign_id=campaign.id,
             regeneration_feedback=feedback or None,
             resume_link_url=campaign.resume_link_url if campaign.include_resume_link else None,
+            resume_link_params=campaign.resume_link_params if campaign.include_resume_link else None,
         )
         ok, llm_audit, combined = audit_generated_email(
             db, draft=gen, candidate_profile=candidate_profile, company_name=company.name,

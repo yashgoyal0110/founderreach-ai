@@ -38,6 +38,7 @@ class Campaign(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     target_company_count: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     include_resume_link: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     resume_link_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    resume_link_params: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

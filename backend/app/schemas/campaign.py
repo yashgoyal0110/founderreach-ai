@@ -59,6 +59,7 @@ class CampaignCreateRequest(BaseModel):
     target_company_count: int = Field(default=10, ge=1, le=500)
     include_resume_link: bool = False
     resume_link_url: str | None = Field(default=None, max_length=1024)
+    resume_link_params: str | None = Field(default=None, max_length=255)
     launch_immediately: bool = False
 
 
@@ -75,6 +76,8 @@ class CampaignUpdateRequest(BaseModel):
     target_company_count: int | None = Field(default=None, ge=1, le=500)
     include_resume_link: bool | None = None
     resume_link_url: str | None = Field(default=None, max_length=1024)
+    resume_link_params: str | None = Field(default=None, max_length=255)
+    apply_resume_link_to_unsent: bool = False
 
 
 class CampaignResponse(BaseModel):
@@ -94,6 +97,7 @@ class CampaignResponse(BaseModel):
     target_company_count: int
     include_resume_link: bool = False
     resume_link_url: str | None = None
+    resume_link_params: str | None = None
     error_message: str | None
     started_at: datetime | None
     completed_at: datetime | None

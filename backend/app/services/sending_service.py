@@ -170,7 +170,7 @@ def send_approved_draft(
 
     integration = _resolve_integration(db, draft.workspace_id, campaign.email_integration_id)
     if campaign.include_resume_link and campaign.resume_link_url:
-        updated_body = ensure_resume_tracking_in_body(draft.body, campaign.resume_link_url)
+        updated_body = ensure_resume_tracking_in_body(draft.body, campaign.resume_link_url, extra_params=campaign.resume_link_params)
         if updated_body != draft.body:
             draft.body = updated_body
     draft.status = "SENDING"

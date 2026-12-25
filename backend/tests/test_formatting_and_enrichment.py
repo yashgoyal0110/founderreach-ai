@@ -88,9 +88,9 @@ def test_resume_link_included_in_assembled_email_and_campaign_api(client):
     # Existing query params preserve prior params and append &v=cm-XXXXX
     from app.services.agents.email_formatter import append_resume_tracking_param
     u1 = append_resume_tracking_param("https://drive.google.com/file/d/123/view?usp=sharing")
-    u2 = append_resume_tracking_param("https://drive.google.com/file/d/123/view?usp=sharing")
+    u2 = append_resume_tracking_param("https://cv.yashgoyal.site/", extra_params="ref=robotics&src=kestrel")
     assert re.search(r"\?usp=sharing&v=cm-[a-z0-9]{5}$", u1)
-    assert re.search(r"\?usp=sharing&v=cm-[a-z0-9]{5}$", u2)
+    assert re.search(r"\?ref=robotics&src=kestrel&v=cm-[a-z0-9]{5}$", u2)
 
     hdr = auth_headers(register_user(client, "rlink@example.com")["access_token"])
     bad = client.post(

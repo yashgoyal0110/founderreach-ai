@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Pause, Play, RefreshCw, XCircle } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import type { Campaign } from "@/lib/types";
-import { AlertBanner, Badge, Button, Card, CardContent, CardHeader, CardTitle, StatusBadge } from "@/components/ui/primitives";
+import { AlertBanner, Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, StatusBadge } from "@/components/ui/primitives";
 import { InlineLoader, KestrelLoader } from "@/components/ui/KestrelLoader";
 
 interface JobLog {
@@ -30,6 +30,10 @@ export default function CampaignDetailPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [enriching, setEnriching] = useState(false);
+  const [includeResumeLink, setIncludeResumeLink] = useState(false);
+  const [resumeLinkUrl, setResumeLinkUrl] = useState("");
+  const [resumeLinkParams, setResumeLinkParams] = useState("");
+  const [savingLink, setSavingLink] = useState(false);
 
   const load = async () => {
     try {
@@ -38,6 +42,9 @@ export default function CampaignDetailPage() {
         apiRequest<JobLog[]>(`/campaigns/${params.id}/jobs`),
       ]);
       setCampaign(c);
+      setIncludeResumeLink(Boolean(c.include_resume_link));
+      setResumeLinkUrl(c.resume_link_url || "");
+      setResumeLinkParams(c.resume_link_params || "");
       setJobs(j);
     } catch {
       setError("Campaign not found or inaccessible.");
@@ -118,6 +125,71 @@ export default function CampaignDetailPage() {
               }}
             >
               {enriching ? <><InlineLoader /> Finding Emails & Formatting...</> : "Find Missing Emails & Format Drafts"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Resume Link &amp; Optional Parameter</CardTitle></CardHeader>
+        <CardContent className="space-y-3 text-xs">
+          <label className="flex items-center gap-2.5 cursor-pointer font-medium text-foreground">
+            <input
+              type="checkbox"
+              checked={includeResumeLink}
+              onChange={(e) => setIncludeResumeLink(e.target.checked)}
+              className="rounded border-border accent-primary"
+            />
+            <span>Attach resume link in emails (with automatic unique ?v=cm-XXXXX code)</span>
+          </label>
+          {includeResumeLink && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label className="block text-[11px] text-muted-foreground">Public Resume URL</label>
+                <Input
+                  type="url"
+                  value={resumeLinkUrl}
+                  onChange={(e) => setResumeLinkUrl(e.target.value)}
+                  placeholder="https://cv.yoursite.site/"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-muted-foreground">Optional URL Parameter</label>
+                <Input
+                  value={resumeLinkParams}
+                  onChange={(e) => setResumeLinkParams(e.target.value)}
+                  placeholder="Optional — e.g. ref=outreach or role=ai"
+                />
+              </div>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={savingLink || (includeResumeLink && !resumeLinkUrl.trim().startsWith("http"))}
+              onClick={async () => {
+                setSavingLink(true); setError(""); setNotice("");
+                try {
+                  await apiRequest(`/campaigns/${campaign.id}`, {
+                    method: "PATCH",
+                    body: JSON.stringify({
+                      include_resume_link: includeResumeLink,
+                      resume_link_url: resumeLinkUrl.trim(),
+                      resume_link_params: resumeLinkParams.trim(),
+                      apply_resume_link_to_unsent: true,
+                    }),
+                  });
+                  setNotice("Saved resume link & updated all un-sent drafts in this campaign.");
+                  await load();
+                } catch (e: unknown) {
+                  setError((e as { detail?: string })?.detail || "Could not update resume link");
+                } finally {
+                  setSavingLink(false);
+                }
+              }}
+            >
+              {savingLink ? <><InlineLoader /> Updating...</> : "Save & Update Un-Sent Drafts"}
             </Button>
           </div>
         </CardContent>

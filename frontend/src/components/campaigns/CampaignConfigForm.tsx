@@ -9,7 +9,8 @@ export function CampaignConfigForm({
   resumeId, setResumeId, integrationId, setIntegrationId,
   targetCount, setTargetCount, maxCompanies = 50,
   autoSend, setAutoSend, includeResumeLink, setIncludeResumeLink,
-  resumeLinkUrl, setResumeLinkUrl, creating, canSubmit, onSave, onLaunch,
+  resumeLinkUrl, setResumeLinkUrl, resumeLinkParams = "", setResumeLinkParams,
+  creating, canSubmit, onSave, onLaunch,
 }: {
   name: string; setName: (s: string) => void;
   config: CampaignConfig; setConfig: (c: CampaignConfig) => void;
@@ -21,6 +22,7 @@ export function CampaignConfigForm({
   autoSend: boolean; setAutoSend: (b: boolean) => void;
   includeResumeLink: boolean; setIncludeResumeLink: (b: boolean) => void;
   resumeLinkUrl: string; setResumeLinkUrl: (s: string) => void;
+  resumeLinkParams?: string; setResumeLinkParams?: (s: string) => void;
   creating: boolean; canSubmit: boolean;
   onSave: () => void; onLaunch: () => void;
 }) {
@@ -78,15 +80,26 @@ export function CampaignConfigForm({
               <span>Attach resume as a link in every email</span>
             </label>
             {includeResumeLink && (
-              <div className="pl-6 space-y-1">
-                <label className="block text-[11px] text-muted-foreground">Public Resume Link (Google Drive, Notion, Portfolio PDF, etc.)</label>
-                <Input
-                  type="url"
-                  value={resumeLinkUrl}
-                  onChange={(e) => setResumeLinkUrl(e.target.value)}
-                  placeholder="https://drive.google.com/file/d/... or https://yoursite.com/resume.pdf"
-                  className="max-w-xl"
-                />
+              <div className="pl-6 grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-muted-foreground">Public Resume Link (Portfolio PDF, Google Drive, etc.)</label>
+                  <Input
+                    type="url"
+                    value={resumeLinkUrl}
+                    onChange={(e) => setResumeLinkUrl(e.target.value)}
+                    placeholder="https://cv.yoursite.site/ or https://drive.google.com/..."
+                  />
+                </div>
+                {setResumeLinkParams && (
+                  <div className="space-y-1">
+                    <label className="block text-[11px] text-muted-foreground">Optional URL Parameter (merged with ?v=cm-XXXXX)</label>
+                    <Input
+                      value={resumeLinkParams}
+                      onChange={(e) => setResumeLinkParams(e.target.value)}
+                      placeholder="Optional — e.g. ref=outreach or role=ai"
+                    />
+                  </div>
+                )}
               </div>
             )}
             <label className="flex items-center gap-2.5 cursor-pointer">

@@ -33,6 +33,7 @@ export default function NewCampaignPage() {
   const [autoSend, setAutoSend] = useState(false);
   const [includeResumeLink, setIncludeResumeLink] = useState(false);
   const [resumeLinkUrl, setResumeLinkUrl] = useState("");
+  const [resumeLinkParams, setResumeLinkParams] = useState("");
   const [refining, setRefining] = useState(false);
   const [interpreting, setInterpreting] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -117,6 +118,7 @@ export default function NewCampaignPage() {
           auto_send_authorized: autoSend,
           include_resume_link: includeResumeLink,
           resume_link_url: includeResumeLink ? resumeLinkUrl.trim() : undefined,
+          resume_link_params: includeResumeLink && resumeLinkParams.trim() ? resumeLinkParams.trim() : undefined,
           launch_immediately: launch,
         }),
       });
@@ -174,6 +176,7 @@ export default function NewCampaignPage() {
         autoSend={autoSend} setAutoSend={setAutoSend}
         includeResumeLink={includeResumeLink} setIncludeResumeLink={setIncludeResumeLink}
         resumeLinkUrl={resumeLinkUrl} setResumeLinkUrl={setResumeLinkUrl}
+        resumeLinkParams={resumeLinkParams} setResumeLinkParams={setResumeLinkParams}
         creating={creating} canSubmit={prompt.trim().length >= 10}
         onSave={() => submit(false)} onLaunch={() => submit(true)}
       />

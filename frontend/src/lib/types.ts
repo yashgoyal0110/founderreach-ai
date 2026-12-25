@@ -133,6 +133,7 @@ export interface Campaign {
   target_company_count: number;
   include_resume_link?: boolean;
   resume_link_url?: string | null;
+  resume_link_params?: string | null;
   error_message: string | null;
   started_at: string | null;
   completed_at: string | null;

@@ -8,30 +8,62 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 TRACKING_ALPHABET = string.ascii_lowercase + string.digits
 
 
-def append_resume_tracking_param(url: str) -> str:
-    """Appends a unique random ?v=cm-XXXXX (or &v=cm-XXXXX) tracking query param to a resume URL."""
+def _parse_extra_params(extra_params: str | None) -> list[tuple[str, str]]:
+    raw = (extra_params or "").strip().lstrip("?&")
+    if not raw:
+        return []
+    if "=" not in raw:
+        return [("ref", raw)]
+    return [(k.strip(), v.strip()) for k, v in parse_qsl(raw, keep_blank_values=True) if k.strip() and k.strip() != "v"]
+
+
+def append_resume_tracking_param(url: str, extra_params: str | None = None) -> str:
+    """Appends optional user query params plus a unique random ?v=cm-XXXXX tracking param to a resume URL."""
     cleaned = (url or "").strip()
     if not cleaned:
         return ""
     code = "".join(secrets.choice(TRACKING_ALPHABET) for _ in range(5))
     parts = urlsplit(cleaned)
-    query_pairs = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "v"]
+    extra_pairs = _parse_extra_params(extra_params)
+    extra_keys = {k for k, _ in extra_pairs}
+    query_pairs = [
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        if k != "v" and k not in extra_keys
+    ]
+    query_pairs.extend(extra_pairs)
     query_pairs.append(("v", f"cm-{code}"))
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query_pairs), parts.fragment))
 
 
-def ensure_resume_tracking_in_body(body: str, base_resume_url: str | None) -> str:
-    """Ensures any plain base_resume_url in an email body has a unique v=cm-XXXXX query parameter."""
+def ensure_resume_tracking_in_body(body: str, base_resume_url: str | None, extra_params: str | None = None) -> str:
+    """Ensures any plain base_resume_url in an email body has optional params + a unique v=cm-XXXXX query parameter."""
     if not body or not base_resume_url or not base_resume_url.strip():
         return body
     base = base_resume_url.strip()
-    # Skip if already tagged with v=cm-
-    if re.search(r"[?&]v=cm-[a-z0-9]{5}\b", body, re.IGNORECASE):
+    extra_pairs = _parse_extra_params(extra_params)
+    has_tracking = bool(re.search(r"[?&]v=cm-[a-z0-9]{4,8}\b", body, re.IGNORECASE))
+    has_all_extra = all(f"{k}=" in body for k, _ in extra_pairs)
+    if has_tracking and has_all_extra:
         return body
-    tracked = append_resume_tracking_param(base)
+    tracked = append_resume_tracking_param(base, extra_params=extra_params)
+    # Replace existing Resume: <url> line if present, else replace base URL occurrence
+    m = re.search(r"^Resume:\s*(\S+)\s*$", body, flags=re.MULTILINE)
+    if m:
+        return body[: m.start()] + f"Resume: {tracked}" + body[m.end() :]
     if base in body:
         return body.replace(base, tracked, 1)
     return body
+
+
+def replace_resume_link_in_body(body: str, new_base_url: str, extra_params: str | None = None) -> str:
+    """Replaces an existing Resume: <url> line (or appends one) with new_base_url + optional params + unique v=cm-XXXXX."""
+    if not body or not new_base_url or not new_base_url.strip():
+        return body
+    tracked = append_resume_tracking_param(new_base_url.strip(), extra_params=extra_params)
+    if re.search(r"^Resume:\s*\S+\s*$", body, flags=re.MULTILINE):
+        return re.sub(r"^Resume:\s*\S+\s*$", f"Resume: {tracked}", body, count=1, flags=re.MULTILINE)
+    return f"{body.rstrip()}\nResume: {tracked}"
 
 SALUTATION_RE = re.compile(r"^(hi|hello|hey|dear)\s+[^,\n]{1,60}[,:]?\s*$", re.IGNORECASE)
 INLINE_SALUTATION_RE = re.compile(r"^((?:hi|hello|hey|dear)\s+[A-Za-z][A-Za-z' .-]{0,35},)\s+", re.IGNORECASE)
@@ -175,6 +207,7 @@ def assemble_formatted_email(
     recipient_name: str = "",
     candidate_name: str = "",
     resume_link_url: str | None = None,
+    resume_link_params: str | None = None,
 ) -> str:
     paras = [sanitize_scheduling_phrases(_clean_text(p)) for p in (body_paragraphs or []) if p and p.strip()]
     if salutation.strip() and paras:
@@ -190,19 +223,18 @@ def assemble_formatted_email(
             raw_link = resume_link_url.strip()
             existing_text = "\n".join(paras + sign_lines)
             if raw_link not in existing_text:
-                sign_lines.append(f"Resume: {append_resume_tracking_param(raw_link)}")
+                sign_lines.append(f"Resume: {append_resume_tracking_param(raw_link, extra_params=resume_link_params)}")
             else:
-                # Ensure any inline occurrence also carries a unique v=cm-XXXXX param
-                paras = [ensure_resume_tracking_in_body(p, raw_link) for p in paras]
-                sign_lines = [ensure_resume_tracking_in_body(s, raw_link) for s in sign_lines]
+                paras = [ensure_resume_tracking_in_body(p, raw_link, extra_params=resume_link_params) for p in paras]
+                sign_lines = [ensure_resume_tracking_in_body(s, raw_link, extra_params=resume_link_params) for s in sign_lines]
         return "\n\n".join([sal, *paras, "\n".join(sign_lines)])
     formatted = normalize_email_layout(fallback_body, recipient_name=recipient_name, candidate_name=candidate_name)
     if resume_link_url and resume_link_url.strip():
         raw_link = resume_link_url.strip()
         if raw_link not in formatted:
-            formatted = f"{formatted}\nResume: {append_resume_tracking_param(raw_link)}"
+            formatted = f"{formatted}\nResume: {append_resume_tracking_param(raw_link, extra_params=resume_link_params)}"
         else:
-            formatted = ensure_resume_tracking_in_body(formatted, raw_link)
+            formatted = ensure_resume_tracking_in_body(formatted, raw_link, extra_params=resume_link_params)
     return formatted
 
 

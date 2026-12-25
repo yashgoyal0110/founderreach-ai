@@ -23,7 +23,7 @@ from app.schemas.campaign import (
 )
 from app.services.agents.campaign_interpreter import interpret_campaign_prompt, refine_campaign_prompt
 from app.services.agents.deterministic_validator import compute_email_content_hash, count_words
-from app.services.agents.email_formatter import normalize_email_layout
+from app.services.agents.email_formatter import normalize_email_layout, replace_resume_link_in_body
 from app.services.audit_service import record_audit_log
 from app.services.email_enrichment import enrich_contact_email, scrape_public_emails_from_site
 from app.services.gemini_service import GeminiNotConfiguredError, GeminiServiceError
@@ -63,6 +63,7 @@ def _to_campaign_resp(db: Session, c: Campaign) -> CampaignResponse:
         followup_delay_days=c.followup_delay_days, max_followups=c.max_followups,
         daily_limit=c.daily_limit, target_company_count=c.target_company_count,
         include_resume_link=c.include_resume_link, resume_link_url=c.resume_link_url,
+        resume_link_params=c.resume_link_params,
         error_message=c.error_message, started_at=c.started_at, completed_at=c.completed_at,
         created_at=c.created_at, updated_at=c.updated_at, config=cfg, stats=_campaign_stats(db, c.workspace_id, c.id),
     )
@@ -180,6 +181,7 @@ def create_campaign(payload: CampaignCreateRequest, ctx: AuthContext = Depends(g
         followup_delay_days=payload.followup_delay_days, max_followups=payload.max_followups,
         daily_limit=payload.daily_limit, target_company_count=payload.target_company_count,
         include_resume_link=payload.include_resume_link, resume_link_url=resume_url,
+        resume_link_params=(payload.resume_link_params or "").strip() or None,
     )
     db.add(c)
     db.flush()
@@ -229,13 +231,30 @@ def update_campaign(campaign_id: str, payload: CampaignUpdateRequest, ctx: AuthC
                 status_code=400,
                 detail=f"target_company_count ({payload.target_company_count}) exceeds configured limit of {max_companies} companies per campaign.",
             )
-    for field in ("name", "natural_language_prompt", "email_integration_id", "auto_send_authorized", "followups_enabled", "followup_delay_days", "max_followups", "daily_limit", "target_company_count", "include_resume_link", "resume_link_url"):
+    for field in ("name", "natural_language_prompt", "email_integration_id", "auto_send_authorized", "followups_enabled", "followup_delay_days", "max_followups", "daily_limit", "target_company_count", "include_resume_link", "resume_link_url", "resume_link_params"):
         val = getattr(payload, field)
         if val is not None:
+            if field in ("resume_link_url", "resume_link_params") and isinstance(val, str):
+                val = val.strip() or None
             setattr(c, field, val)
     if payload.config and c.config:
         for k, v in payload.config.model_dump().items():
             setattr(c.config, k, v)
+    if payload.apply_resume_link_to_unsent and c.include_resume_link and c.resume_link_url:
+        unsent = db.execute(
+            select(EmailDraft).where(
+                EmailDraft.campaign_id == c.id,
+                EmailDraft.workspace_id == ctx.workspace.id,
+                EmailDraft.deleted_at.is_(None),
+                EmailDraft.status.in_(["AWAITING_APPROVAL", "MANUAL_REVIEW", "APPROVED"]),
+            )
+        ).scalars().all()
+        for d in unsent:
+            new_body = replace_resume_link_in_body(d.body, c.resume_link_url, extra_params=c.resume_link_params)
+            if new_body != d.body:
+                d.body = new_body
+                d.word_count = count_words(new_body)
+                d.content_hash = compute_email_content_hash(d.subject, new_body)
     db.commit()
     return _to_campaign_resp(db, c)
 
