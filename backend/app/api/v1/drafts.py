@@ -167,6 +167,28 @@ def send_draft(draft_id: str, ctx: AuthContext = Depends(get_auth_context), db: 
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.post("/{draft_id}/followup")
+def send_draft_followup(draft_id: str, ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    from app.models.delivery import SentEmail
+    from app.services.followup_service import send_manual_followup_for_sent_email
+
+    d = _get_owned(db, ctx.workspace.id, draft_id)
+    orig = db.execute(
+        select(SentEmail)
+        .where(SentEmail.email_draft_id == d.id, SentEmail.workspace_id == ctx.workspace.id, SentEmail.delivery_status == "sent")
+        .order_by(SentEmail.sent_at.asc())
+    ).scalars().first()
+    if not orig:
+        raise HTTPException(status_code=400, detail="Send the initial email before triggering a follow-up.")
+    try:
+        fu = send_manual_followup_for_sent_email(db, sent_email_id=orig.id, workspace_id=ctx.workspace.id, actor_user=ctx.user)
+        db.commit()
+        return {"status": "sent", "sent_email_id": fu.id, "step_number": fu.sequence_step, "recipient_email": fu.recipient_email}
+    except SendingGuardError as exc:
+        db.commit()
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.post("/{draft_id}/reformat")
 def reformat_draft(draft_id: str, ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
     d = _get_owned(db, ctx.workspace.id, draft_id)

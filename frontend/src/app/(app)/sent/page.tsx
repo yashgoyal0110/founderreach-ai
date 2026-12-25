@@ -1,118 +1,131 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { XCircle } from "lucide-react";
-import { apiRequest } from "@/lib/api";
-import { Button, Card, CardContent, CardHeader, CardTitle, EmptyState, StatusBadge } from "@/components/ui/primitives";
-
-interface SentItem {
-  id: string;
-  sender_email: string;
-  recipient_email: string;
-  subject: string;
-  provider: string;
-  provider_message_id: string | null;
-  delivery_status: string;
-  error_message: string | null;
-  sequence_step: number;
-  sent_at: string;
-}
-
-interface FollowupItem {
-  id: string;
-  step_number: number;
-  subject: string;
-  body: string;
-  scheduled_for: string;
-  status: string;
-  cancel_reason: string | null;
-}
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { apiRequest, ApiError } from "@/lib/api";
+import type { Campaign } from "@/lib/types";
+import { Toast, type ToastMessage } from "@/components/ui/Toast";
+import { BulkFollowupJobCard, type FollowupJobRow } from "@/components/sent/BulkFollowupJobCard";
+import { SentThreadsTable, type SentItem, type SentRowFilter } from "@/components/sent/SentThreadsTable";
 
 export default function SentEmailsPage() {
   const [sent, setSent] = useState<SentItem[]>([]);
-  const [followups, setFollowups] = useState<FollowupItem[]>([]);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [jobs, setJobs] = useState<FollowupJobRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [campaignId, setCampaignId] = useState("");
+  const [minDays, setMinDays] = useState(0);
+  const [rowFilter, setRowFilter] = useState<SentRowFilter>("ALL");
+  const [search, setSearch] = useState("");
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [startingAll, setStartingAll] = useState(false);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const dismissToast = useCallback(() => setToast(null), []);
 
-  const load = async () => {
-    const [s, f] = await Promise.all([
-      apiRequest<SentItem[]>("/outreach/sent"),
-      apiRequest<FollowupItem[]>("/outreach/followups"),
+  const load = useCallback(async () => {
+    const qs = campaignId ? `?campaign_id=${encodeURIComponent(campaignId)}` : "";
+    const [s, j, cs] = await Promise.all([
+      apiRequest<SentItem[]>(`/outreach/sent${qs}`),
+      apiRequest<FollowupJobRow[]>("/outreach/followups/jobs").catch(() => []),
+      apiRequest<Campaign[]>("/campaigns").catch(() => []),
     ]);
-    setSent(s);
-    setFollowups(f);
-  };
+    setSent(s); setJobs(j); setCampaigns(cs);
+  }, [campaignId]);
 
   useEffect(() => {
-    load().catch(() => {});
-  }, []);
+    setLoading(true);
+    load().catch(() => {}).finally(() => setLoading(false));
+  }, [load]);
+
+  const latestJob = jobs[0] || null;
+  const isJobRunning = Boolean(latestJob && (latestJob.status === "queued" || latestJob.status === "running"));
+
+  useEffect(() => {
+    if (!isJobRunning) return;
+    const t = window.setInterval(() => { load().catch(() => {}); }, 2500);
+    return () => window.clearInterval(t);
+  }, [isJobRunning, load]);
+
+  const eligibleItems = useMemo(() => {
+    const cutoff = Date.now() - minDays * 86400_000;
+    return sent.filter((s) => s.can_followup && !(minDays > 0 && s.last_activity_at && Date.parse(s.last_activity_at) > cutoff));
+  }, [sent, minDays]);
+
+  const visibleRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return sent.filter((s) => {
+      if (rowFilter === "ELIGIBLE" && !s.can_followup) return false;
+      if (rowFilter === "REPLIED" && !s.has_reply) return false;
+      if (rowFilter === "FOLLOWUPS" && s.sequence_step === 0) return false;
+      if (q && !`${s.recipient_email} ${s.company_name || ""} ${s.contact_name || ""} ${s.subject}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [sent, rowFilter, search]);
+
+  const sendSingle = async (item: SentItem) => {
+    setSendingId(item.id);
+    try {
+      const res = await apiRequest<{ step_number: number; recipient_email: string }>(`/outreach/sent/${item.id}/followup`, { method: "POST", body: JSON.stringify({}) });
+      await load();
+      setToast({ id: Date.now(), tone: "success", title: `Follow-Up #${res.step_number} Sent`, message: `Delivered in thread to ${res.recipient_email}.` });
+    } catch (err) {
+      setToast({ id: Date.now(), tone: "error", title: "Follow-Up Blocked", message: err instanceof ApiError ? err.detail : "Could not send follow-up." });
+    } finally {
+      setSendingId(null);
+    }
+  };
+
+  const startAll = async () => {
+    setStartingAll(true);
+    try {
+      const res = await apiRequest<{ queued_count: number }>("/outreach/followups/start-all", {
+        method: "POST",
+        body: JSON.stringify({ campaign_id: campaignId || undefined, min_days_since_last: minDays }),
+      });
+      await load();
+      setToast({
+        id: Date.now(),
+        tone: "success",
+        title: res.queued_count > 0 ? "Follow-Up Job Started" : "No Eligible Emails",
+        message: res.queued_count > 0 ? `Queued ${res.queued_count} unreplied email(s) for background follow-up.` : "No unreplied emails matched your filter.",
+      });
+    } catch (err) {
+      setToast({ id: Date.now(), tone: "error", title: "Could Not Start Job", message: err instanceof ApiError ? err.detail : "Failed to start follow-up job." });
+    } finally {
+      setStartingAll(false);
+    }
+  };
+
+  const initialCount = sent.filter((s) => s.sequence_step === 0).length;
+  const fuCount = sent.filter((s) => s.sequence_step >= 1).length;
+  const repliedCount = sent.filter((s) => s.sequence_step === 0 && s.has_reply).length;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Sent Emails & Follow-ups</h1>
-        <p className="text-sm text-muted-foreground">Complete delivery audit trail with provider message IDs and controlled follow-up queue.</p>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Sent Emails &amp; Follow-Ups</h1>
+          <p className="text-xs text-muted-foreground">Trigger follow-ups per email or start a bulk follow-up job on demand.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground tabular-nums">
+          <span><strong className="text-foreground">{initialCount}</strong> Initial</span>
+          <span><strong className="text-foreground">{fuCount}</strong> Follow-Ups</span>
+          <span><strong className="text-emerald-600 dark:text-emerald-400">{repliedCount}</strong> Replied</span>
+          <span><strong className="text-primary">{eligibleItems.length}</strong> Eligible</span>
+        </div>
       </div>
 
-      <Card>
-        <CardHeader><CardTitle>Delivery Audit Trail ({sent.length})</CardTitle></CardHeader>
-        <CardContent>
-          {sent.length === 0 ? (
-            <EmptyState title="No emails sent yet" description="Approve and send drafts from Email Review to see delivery status here." />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="border-b border-border text-left text-xs text-muted-foreground">
-                  <tr>
-                    <th className="py-2 pr-3">Recipient</th>
-                    <th className="py-2 pr-3">Subject</th>
-                    <th className="py-2 pr-3">Provider</th>
-                    <th className="py-2 pr-3">Step</th>
-                    <th className="py-2 pr-3">Status</th>
-                    <th className="py-2">Message ID</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {sent.map((s) => (
-                    <tr key={s.id}>
-                      <td className="py-2.5 pr-3 font-medium">{s.recipient_email}</td>
-                      <td className="py-2.5 pr-3">{s.subject}</td>
-                      <td className="py-2.5 pr-3 uppercase text-xs text-muted-foreground">{s.provider}</td>
-                      <td className="py-2.5 pr-3 text-xs">{s.sequence_step === 0 ? "Initial" : `Follow-up #${s.sequence_step}`}</td>
-                      <td className="py-2.5 pr-3"><StatusBadge status={s.delivery_status} /></td>
-                      <td className="py-2.5 font-mono text-xs text-muted-foreground truncate max-w-[180px]">{s.provider_message_id || s.error_message || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <BulkFollowupJobCard
+        campaigns={campaigns} campaignId={campaignId} setCampaignId={setCampaignId}
+        minDays={minDays} setMinDays={setMinDays} eligibleCount={eligibleItems.length}
+        startingAll={startingAll} latestJob={latestJob} onStartAll={startAll} onRefresh={() => load()}
+      />
 
-      <Card>
-        <CardHeader><CardTitle>Scheduled & Historical Follow-ups ({followups.length})</CardTitle></CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          {followups.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No follow-ups scheduled.</p>
-          ) : (
-            followups.map((f) => (
-              <div key={f.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3">
-                <div>
-                  <div className="flex items-center gap-2 font-medium">
-                    <span>Step {f.step_number} · {f.subject}</span>
-                    <StatusBadge status={f.status} />
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">Scheduled: {new Date(f.scheduled_for).toLocaleString()} {f.cancel_reason ? `· ${f.cancel_reason}` : ""}</p>
-                </div>
-                {f.status === "scheduled" && (
-                  <Button variant="ghost" size="sm" onClick={() => apiRequest(`/outreach/followups/${f.id}/cancel`, { method: "POST" }).then(load)}>
-                    <XCircle className="h-3.5 w-3.5 text-red-500" /> Cancel
-                  </Button>
-                )}
-              </div>
-            ))
-          )}
-        </CardContent>
-      </Card>
+      <SentThreadsTable
+        rows={visibleRows} loading={loading} rowFilter={rowFilter} setRowFilter={setRowFilter}
+        search={search} setSearch={setSearch} sendingId={sendingId} isJobRunning={isJobRunning} onSendFollowup={sendSingle}
+      />
+
+      <Toast toast={toast} onClose={dismissToast} />
     </div>
   );
 }

@@ -273,6 +273,11 @@ export default function EmailReviewPage() {
                 `Email sent to ${selected.contact_name} (${selected.company_name}).`,
                 { advanceFromId: selected.id, toastTitle: "Approved & Sent" },
               )}
+              onSendFollowup={() => runAction(
+                () => apiRequest(`/drafts/${selected.id}/followup`, { method: "POST" }),
+                `Follow-up sent in thread to ${selected.contact_name} (${selected.company_name}).`,
+                { toastTitle: "Follow-Up Sent" },
+              )}
               onUpdateContactEmail={(email) => runAction(() => apiRequest(`/leads/contacts/${selected.contact_id}`, { method: "PATCH", body: JSON.stringify({ email, email_verification_status: "verified" }) }), "Recipient email updated.")}
               onEnrichContactEmail={() => runAction(async () => {
                 const res = await apiRequest<{ email: string | null; email_verification_status: string; detail: string }>(`/leads/contacts/${selected.contact_id}/enrich-email`, { method: "POST" });

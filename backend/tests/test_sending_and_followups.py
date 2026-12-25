@@ -91,3 +91,47 @@ def test_suppression_expired_oauth_and_due_followup_worker(client, db_session):
         assert process_due_followups_batch(db_session)["sent"] == 1
     db_session.refresh(fu)
     assert fu.status == "sent"
+
+
+def test_manual_per_email_and_bulk_followup_job(client, db_session):
+    from app.services.followup_service import execute_manual_bulk_followup_job
+
+    reg = register_user(client, "manualfu@example.com")
+    hdr = auth_headers(reg["access_token"])
+    uid, wid = reg["user"]["id"], reg["user"]["workspace_id"]
+    integ, camp, _, _, draft1 = _seed(db_session, uid, wid, recipient="f1@startup1.example.com")
+    _, _, _, _, draft2 = _seed(db_session, uid, wid, recipient="f2@startup2.example.com", sender="c2@example.com")
+
+    fake = MagicMock()
+    fake.send_email.return_value = SendEmailResult(provider_message_id="msg-init", provider_thread_id="thr-init")
+    client.post(f"/api/v1/drafts/{draft1.id}/approve", headers=hdr)
+    client.post(f"/api/v1/drafts/{draft2.id}/approve", headers=hdr)
+    with patch("app.services.sending_service.get_email_provider_client", return_value=fake):
+        s1 = client.post(f"/api/v1/drafts/{draft1.id}/send", headers=hdr).json()["sent_email_id"]
+        s2 = client.post(f"/api/v1/drafts/{draft2.id}/send", headers=hdr).json()["sent_email_id"]
+
+    # 1. Per-email manual follow-up button works
+    with patch("app.services.followup_service.get_email_provider_client", return_value=fake):
+        fu1 = client.post(f"/api/v1/outreach/sent/{s1}/followup", json={}, headers=hdr)
+    assert fu1.status_code == 200, fu1.text
+    assert fu1.json()["step_number"] == 1
+    assert fu1.json()["subject"].startswith("Re:")
+
+    # 2. If f1 replies, further manual follow-up is blocked
+    client.post("/api/v1/outreach/replies", json={"sent_email_id": s1, "sender_email": "f1@startup1.example.com", "subject": "Re: Hi", "body_snippet": "Let's chat!"}, headers=hdr)
+    with patch("app.services.followup_service.get_email_provider_client", return_value=fake):
+        blocked = client.post(f"/api/v1/outreach/sent/{s1}/followup", json={}, headers=hdr)
+    assert blocked.status_code == 400 and "replied" in blocked.json()["detail"].lower()
+
+    # 3. Start bulk follow-up job -> queues only eligible unreplied s2
+    with patch("app.api.v1.outreach.run_manual_bulk_followups_task.delay") as mock_delay:
+        started = client.post("/api/v1/outreach/followups/start-all", json={"min_days_since_last": 0}, headers=hdr)
+    assert started.status_code == 200, started.text
+    assert started.json()["queued_count"] == 1
+    job_id = started.json()["job_id"]
+    assert mock_delay.called
+
+    with patch("app.services.followup_service.get_email_provider_client", return_value=fake):
+        summary = execute_manual_bulk_followup_job(db_session, workspace_id=wid, user_id=uid, job_id=job_id, sent_email_ids=[s2])
+    assert summary["sent"] == 1 and summary["skipped"] == 0
+

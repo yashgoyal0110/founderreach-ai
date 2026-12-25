@@ -11,6 +11,7 @@ export function DraftDetailPane({
   draft,
   subject, setSubject, body, setBody,
   busy, onSave, onReformat, onRegenerate, onApproveAndSend, onReject,
+  onSendFollowup,
   onUpdateContactEmail, onEnrichContactEmail,
 }: {
   draft: EmailDraftItem;
@@ -19,6 +20,7 @@ export function DraftDetailPane({
   busy: boolean;
   onSave: () => void; onReformat?: () => void; onRegenerate: () => void;
   onApproveAndSend: () => void; onReject: () => void;
+  onSendFollowup?: () => void;
   onUpdateContactEmail?: (email: string) => void;
   onEnrichContactEmail?: () => void;
 }) {
@@ -145,11 +147,18 @@ export function DraftDetailPane({
             <RefreshCw className="h-3.5 w-3.5" /> Regenerate
           </Button>
           <div className="ml-auto flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={onReject} disabled={busy || isSent} className="text-rose-600 hover:text-rose-700 hover:bg-rose-500/10">
-              <X className="h-3.5 w-3.5" /> Reject
-            </Button>
+            {isSent && onSendFollowup && (
+              <Button variant="outline" size="sm" onClick={onSendFollowup} disabled={busy}>
+                {busy ? <InlineLoader /> : <Send className="h-3.5 w-3.5" />} Send Follow-Up
+              </Button>
+            )}
+            {!isSent && (
+              <Button variant="ghost" size="sm" onClick={onReject} disabled={busy} className="text-rose-600 hover:text-rose-700 hover:bg-rose-500/10">
+                <X className="h-3.5 w-3.5" /> Reject
+              </Button>
+            )}
             <Button size="sm" onClick={onApproveAndSend} disabled={busy || isSent || !draft.contact_email}>
-              {busy ? <InlineLoader /> : <Send className="h-3.5 w-3.5" />} {isSent ? "Sent" : "Approve & Send"}
+              {busy && !isSent ? <InlineLoader /> : <Send className="h-3.5 w-3.5" />} {isSent ? "Sent" : "Approve & Send"}
             </Button>
           </div>
         </div>

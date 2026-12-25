@@ -121,3 +121,12 @@ class FollowupUpdateRequest(BaseModel):
 class SuppressionCreateRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     reason: str = Field(default="manual", max_length=64)
+
+
+class ManualFollowupRequest(BaseModel):
+    body: str | None = Field(default=None, max_length=5000)
+
+
+class BulkFollowupJobRequest(BaseModel):
+    campaign_id: str | None = None
+    min_days_since_last: int = Field(default=0, ge=0, le=60)

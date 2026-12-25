@@ -1,17 +1,23 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.security import sha256_hex
 from app.models.auth import User
 from app.models.campaign import Campaign
+from app.models.contact import Contact
 from app.models.delivery import EmailReply, Followup, SentEmail
 from app.models.email_integration import EmailIntegration
+from app.models.job import BackgroundJob
+from app.services.agents.email_formatter import append_resume_tracking_param
+from app.services.audit_service import record_audit_log
 from app.services.email_providers.base import EmailProviderError
 from app.services.email_providers.factory import get_email_provider_client
-from app.services.sending_service import count_sent_today, is_email_suppressed
+from app.services.sending_service import SendingGuardError, _resolve_integration, count_sent_today, is_email_suppressed
+
+MAX_MANUAL_FOLLOWUPS = 2
 
 
 def process_due_followups_batch(db: Session) -> dict[str, int]:
@@ -104,3 +110,149 @@ def process_due_followups_batch(db: Session) -> dict[str, int]:
         db.flush()
 
     return {"sent": sent_count, "skipped": skipped}
+
+
+def build_manual_followup_content(
+    db: Session, *, orig: SentEmail, campaign: Campaign | None, actor_user: User, next_step: int, custom_body: str | None = None,
+) -> tuple[str, str]:
+    subject = orig.subject if orig.subject.lower().startswith("re:") else f"Re: {orig.subject}"
+    if custom_body and custom_body.strip():
+        return subject[:300], custom_body.strip()
+    contact = db.get(Contact, orig.contact_id) if orig.contact_id else None
+    first_name = contact.full_name.strip().split()[0] if contact and contact.full_name.strip() else "there"
+    if next_step <= 1:
+        middle = (
+            "Following up briefly on my note below in case it got buried. "
+            "Happy to share code samples or hop on a quick 10-minute chat this week or as per your availability if there is a fit on the engineering side."
+        )
+    else:
+        middle = (
+            "Bumping this one last time in case timing works better now. "
+            "If your team isn't adding engineering help right now, no worries at all and I won't follow up further."
+        )
+    sign_lines = ["Best,", actor_user.full_name.strip() or "Thanks"]
+    if campaign and campaign.include_resume_link and campaign.resume_link_url:
+        sign_lines.append(f"Resume: {append_resume_tracking_param(campaign.resume_link_url, extra_params=campaign.resume_link_params)}")
+    return subject[:300], f"Hi {first_name},\n\n{middle}\n\n" + "\n".join(sign_lines)
+
+
+def send_manual_followup_for_sent_email(
+    db: Session, *, sent_email_id: str, workspace_id: str, actor_user: User, custom_body: str | None = None,
+) -> SentEmail:
+    target = db.execute(select(SentEmail).where(SentEmail.id == sent_email_id, SentEmail.workspace_id == workspace_id)).scalar_one_or_none()
+    if target is None or target.delivery_status != "sent":
+        raise SendingGuardError("Original sent email not found or was not delivered.")
+    rec_low = target.recipient_email.strip().lower()
+    orig = (
+        target if target.sequence_step == 0 else db.execute(
+            select(SentEmail).where(
+                SentEmail.workspace_id == workspace_id, SentEmail.campaign_id == target.campaign_id,
+                func.lower(SentEmail.recipient_email) == rec_low, SentEmail.sequence_step == 0, SentEmail.delivery_status == "sent",
+            ).order_by(SentEmail.sent_at.desc())
+        ).scalars().first() or target
+    )
+    if is_email_suppressed(db, workspace_id, rec_low):
+        raise SendingGuardError(f"Recipient {rec_low} is on the suppression list.")
+    replied = db.execute(
+        select(EmailReply.id).where(EmailReply.workspace_id == workspace_id, (EmailReply.sent_email_id == orig.id) | (func.lower(EmailReply.sender_email) == rec_low)).limit(1)
+    ).first()
+    if replied:
+        raise SendingGuardError(f"{rec_low} has already replied; follow-up skipped.")
+
+    existing_fu = int(db.execute(
+        select(func.count(SentEmail.id)).where(
+            SentEmail.workspace_id == workspace_id, SentEmail.campaign_id == orig.campaign_id,
+            func.lower(SentEmail.recipient_email) == rec_low, SentEmail.sequence_step >= 1, SentEmail.delivery_status == "sent",
+        )
+    ).scalar() or 0)
+    next_step = existing_fu + 1
+    if next_step > MAX_MANUAL_FOLLOWUPS:
+        raise SendingGuardError(f"Maximum {MAX_MANUAL_FOLLOWUPS} follow-ups already sent to {rec_low}.")
+
+    campaign = db.get(Campaign, orig.campaign_id) if orig.campaign_id else None
+    daily_cap = min(actor_user.daily_send_limit, campaign.daily_limit) if campaign else actor_user.daily_send_limit
+    sent_today = count_sent_today(db, workspace_id, actor_user.id)
+    if sent_today >= daily_cap:
+        raise SendingGuardError(f"Daily sending limit reached ({sent_today}/{daily_cap}).")
+
+    integration = _resolve_integration(db, workspace_id, orig.email_integration_id or (campaign.email_integration_id if campaign else None))
+    subject, body = build_manual_followup_content(db, orig=orig, campaign=campaign, actor_user=actor_user, next_step=next_step, custom_body=custom_body)
+    now = datetime.now(timezone.utc)
+    try:
+        res = get_email_provider_client(db, integration).send_email(
+            sender_email=integration.email_address, recipient_email=orig.recipient_email,
+            subject=subject, body=body, thread_id=orig.provider_thread_id, in_reply_to_message_id=orig.provider_message_id,
+        )
+    except EmailProviderError as exc:
+        raise SendingGuardError(str(exc)) from exc
+
+    sent = SentEmail(
+        workspace_id=workspace_id, user_id=actor_user.id, campaign_id=orig.campaign_id, contact_id=orig.contact_id,
+        email_integration_id=integration.id, sender_email=integration.email_address, recipient_email=orig.recipient_email,
+        subject=subject, body=body, sequence_step=next_step, idempotency_key=sha256_hex(f"manual-fu:{workspace_id}:{orig.id}:{next_step}"),
+        provider=integration.provider, provider_message_id=res.provider_message_id,
+        provider_thread_id=res.provider_thread_id or orig.provider_thread_id, delivery_status="sent", sent_at=now,
+    )
+    db.add(sent)
+    db.add(Followup(
+        workspace_id=workspace_id, user_id=actor_user.id, campaign_id=orig.campaign_id, sent_email_id=orig.id,
+        step_number=next_step, subject=subject, body=body, scheduled_for=now, sent_at=now, status="sent",
+    ))
+    record_audit_log(db, action="email.manual_followup_sent", resource_type="sent_email", resource_id=sent.id, workspace_id=workspace_id, actor_user_id=actor_user.id, details={"recipient": orig.recipient_email, "step_number": next_step})
+    db.flush()
+    return sent
+
+
+def execute_manual_bulk_followup_job(
+    db: Session, *, workspace_id: str, user_id: str, job_id: str, sent_email_ids: list[str],
+) -> dict[str, int]:
+    job = db.get(BackgroundJob, job_id)
+    user = db.get(User, user_id)
+    if not user:
+        if job:
+            job.status, job.error_message, job.finished_at = "failed", "User not found", datetime.now(timezone.utc)
+            db.commit()
+        return {"sent": 0, "skipped": len(sent_email_ids)}
+
+    now = datetime.now(timezone.utc)
+    if job:
+        job.status, job.started_at, job.attempts = "running", now, job.attempts + 1
+        job.progress_message = f"Starting follow-ups for {len(sent_email_ids)} email(s)..."
+        db.commit()
+
+    sent_cnt, skip_cnt, total = 0, 0, len(sent_email_ids)
+    logs = list(job.logs or []) if job else []
+    for idx, sid in enumerate(sent_email_ids, start=1):
+        try:
+            fu = send_manual_followup_for_sent_email(db, sent_email_id=sid, workspace_id=workspace_id, actor_user=user)
+            sent_cnt += 1
+            msg = f"[{idx}/{total}] Sent follow-up #{fu.sequence_step} to {fu.recipient_email}"
+        except SendingGuardError as exc:
+            db.rollback()
+            job = db.get(BackgroundJob, job_id) if job_id else None
+            user = db.get(User, user_id) or user
+            skip_cnt += 1
+            msg = f"[{idx}/{total}] Skipped: {str(exc)[:140]}"
+            if "daily" in str(exc).lower() and "limit" in str(exc).lower():
+                logs.append({"ts": datetime.now(timezone.utc).isoformat(), "stage": "FOLLOWUP", "message": msg})
+                skip_cnt += max(0, total - idx)
+                break
+        except Exception as exc:
+            db.rollback()
+            job = db.get(BackgroundJob, job_id) if job_id else None
+            user = db.get(User, user_id) or user
+            skip_cnt += 1
+            msg = f"[{idx}/{total}] Error: {str(exc)[:140]}"
+
+        logs.append({"ts": datetime.now(timezone.utc).isoformat(), "stage": "FOLLOWUP", "message": msg})
+        if job:
+            job.logs, job.progress_message, job.updated_at = logs[-200:], msg, datetime.now(timezone.utc)
+        db.commit()
+
+    summary = f"Follow-up job finished: {sent_cnt} sent, {skip_cnt} skipped."
+    if job:
+        logs.append({"ts": datetime.now(timezone.utc).isoformat(), "stage": "COMPLETED", "message": summary})
+        job.logs, job.status, job.stage = logs[-200:], "completed", "COMPLETED"
+        job.progress_message, job.finished_at = summary, datetime.now(timezone.utc)
+        db.commit()
+    return {"sent": sent_cnt, "skipped": skip_cnt}

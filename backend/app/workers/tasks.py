@@ -12,7 +12,7 @@ from app.models.draft import EmailDraft
 from app.models.email_integration import EmailIntegration
 from app.models.job import BackgroundJob
 from app.services.campaign_engine import execute_campaign_pipeline
-from app.services.followup_service import process_due_followups_batch
+from app.services.followup_service import execute_manual_bulk_followup_job, process_due_followups_batch
 from app.services.reply_service import sync_replies_for_integration
 from app.services.sending_service import SendingGuardError, send_approved_draft
 from app.workers.celery_app import celery_app
@@ -59,6 +59,21 @@ def process_due_followups_task() -> dict:
         summary = process_due_followups_batch(db)
         db.commit()
         return summary
+    finally:
+        db.close()
+
+
+@celery_app.task(bind=True, max_retries=1, default_retry_delay=30)
+def run_manual_bulk_followups_task(self, workspace_id: str, user_id: str, job_id: str, sent_email_ids: list[str]) -> dict:
+    db = SessionLocal()
+    try:
+        job = db.get(BackgroundJob, job_id)
+        if job:
+            job.celery_task_id = self.request.id
+            db.commit()
+        return execute_manual_bulk_followup_job(
+            db, workspace_id=workspace_id, user_id=user_id, job_id=job_id, sent_email_ids=sent_email_ids,
+        )
     finally:
         db.close()
 
