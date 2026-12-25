@@ -66,10 +66,11 @@ def score_role_for_engineering_outreach(role_title: str | None) -> int:
     return 3
 
 
-def contact_outreach_sort_key(contact: Any) -> tuple[int, int, int]:
+def contact_outreach_sort_key(contact: Any) -> tuple[int, int, int, int]:
     email = (getattr(contact, "email", None) or "").strip().lower()
     status = (getattr(contact, "email_verification_status", None) or "missing").strip().lower()
     role = getattr(contact, "role_title", None) or ""
+    non_op = 1 if is_non_operational_role(role) else 0
     if not email or status == "missing":
         email_tier = 4
     elif status == "verified" and not is_role_inbox(email):
@@ -80,7 +81,7 @@ def contact_outreach_sort_key(contact: Any) -> tuple[int, int, int]:
         email_tier = 2
     else:
         email_tier = 3
-    return (email_tier, score_role_for_engineering_outreach(role), 0 if email else 1)
+    return (non_op, email_tier, score_role_for_engineering_outreach(role), 0 if email else 1)
 
 
 def rank_contacts_for_outreach(contacts: list[Any]) -> list[Any]:

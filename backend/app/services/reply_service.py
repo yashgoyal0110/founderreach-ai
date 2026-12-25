@@ -143,9 +143,12 @@ def record_reply_and_suppress_followups(
             select(Followup).where(Followup.sent_email_id == sent_email.id, Followup.status == "scheduled")
         ).scalars().all()
         base_dt = received_at or datetime.now(timezone.utc)
+        if base_dt.tzinfo is None:
+            base_dt = base_dt.replace(tzinfo=timezone.utc)
         for fu in pending:
             target_dt = base_dt + timedelta(days=5)
-            if fu.scheduled_for < target_dt:
+            sched = fu.scheduled_for if fu.scheduled_for.tzinfo else fu.scheduled_for.replace(tzinfo=timezone.utc)
+            if sched < target_dt:
                 fu.scheduled_for = target_dt
         db.flush()
     else:
