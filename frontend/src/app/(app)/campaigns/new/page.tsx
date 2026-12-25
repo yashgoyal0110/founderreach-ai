@@ -30,7 +30,6 @@ export default function NewCampaignPage() {
   const [integrationId, setIntegrationId] = useState("");
   const [targetCount, setTargetCount] = useState(10);
   const [maxCompanies, setMaxCompanies] = useState(50);
-  const [followupsEnabled, setFollowupsEnabled] = useState(true);
   const [autoSend, setAutoSend] = useState(false);
   const [includeResumeLink, setIncludeResumeLink] = useState(false);
   const [resumeLinkUrl, setResumeLinkUrl] = useState("");
@@ -114,7 +113,7 @@ export default function NewCampaignPage() {
           resume_id: resumeId || undefined,
           email_integration_id: integrationId || undefined,
           config, daily_limit: config.daily_outreach_limit,
-          target_company_count: targetCount, followups_enabled: followupsEnabled,
+          target_company_count: targetCount, followups_enabled: false,
           auto_send_authorized: autoSend,
           include_resume_link: includeResumeLink,
           resume_link_url: includeResumeLink ? resumeLinkUrl.trim() : undefined,
@@ -172,7 +171,6 @@ export default function NewCampaignPage() {
         resumes={resumes} integrations={integrations}
         resumeId={resumeId} setResumeId={setResumeId} integrationId={integrationId} setIntegrationId={setIntegrationId}
         targetCount={targetCount} setTargetCount={setTargetCount} maxCompanies={maxCompanies}
-        followupsEnabled={followupsEnabled} setFollowupsEnabled={setFollowupsEnabled}
         autoSend={autoSend} setAutoSend={setAutoSend}
         includeResumeLink={includeResumeLink} setIncludeResumeLink={setIncludeResumeLink}
         resumeLinkUrl={resumeLinkUrl} setResumeLinkUrl={setResumeLinkUrl}

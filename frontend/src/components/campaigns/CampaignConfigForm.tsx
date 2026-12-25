@@ -7,7 +7,7 @@ import { CampaignTargetingCard } from "@/components/campaigns/CampaignTargetingC
 export function CampaignConfigForm({
   name, setName, config, setConfig, resumes, integrations,
   resumeId, setResumeId, integrationId, setIntegrationId,
-  targetCount, setTargetCount, maxCompanies = 50, followupsEnabled, setFollowupsEnabled,
+  targetCount, setTargetCount, maxCompanies = 50,
   autoSend, setAutoSend, includeResumeLink, setIncludeResumeLink,
   resumeLinkUrl, setResumeLinkUrl, creating, canSubmit, onSave, onLaunch,
 }: {
@@ -18,7 +18,6 @@ export function CampaignConfigForm({
   integrationId: string; setIntegrationId: (s: string) => void;
   targetCount: number; setTargetCount: (n: number) => void;
   maxCompanies?: number;
-  followupsEnabled: boolean; setFollowupsEnabled: (b: boolean) => void;
   autoSend: boolean; setAutoSend: (b: boolean) => void;
   includeResumeLink: boolean; setIncludeResumeLink: (b: boolean) => void;
   resumeLinkUrl: string; setResumeLinkUrl: (s: string) => void;
@@ -90,10 +89,6 @@ export function CampaignConfigForm({
                 />
               </div>
             )}
-            <label className="flex items-center gap-2.5 cursor-pointer">
-              <input type="checkbox" checked={followupsEnabled} onChange={(e) => setFollowupsEnabled(e.target.checked)} className="rounded border-border accent-primary" />
-              <span>Enable controlled follow-ups (automatically stopped on reply or opt-out)</span>
-            </label>
             <label className="flex items-center gap-2.5 cursor-pointer">
               <input type="checkbox" checked={autoSend} onChange={(e) => setAutoSend(e.target.checked)} className="rounded border-border accent-primary" />
               <span>Explicitly authorize auto-sending verified, audit-passed emails (off by default)</span>

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.delivery import EmailReply, Followup, SentEmail, SuppressionEntry
 from app.models.email_integration import EmailIntegration
 from app.services.email_providers.factory import get_email_provider_client
+from app.services.email_providers.smtp import SMTPProvider
 from app.services.sending_service import is_email_suppressed
 
 OPT_OUT_KEYWORDS = (
@@ -130,9 +131,28 @@ def sync_replies_for_integration(db: Session, integration: EmailIntegration) -> 
     if not sent_rows:
         return 0
 
-    thread_map = {s.provider_thread_id: s for s in sent_rows if s.provider_thread_id}
+    # Order newest-first so thread_map associates with the most recent outreach to that thread
+    sent_rows.sort(key=lambda s: s.sent_at or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+    thread_map: dict[str, SentEmail] = {}
+    sent_lookup: list[dict] = []
+    for s in sent_rows:
+        if s.provider_thread_id and s.provider_thread_id not in thread_map:
+            thread_map[s.provider_thread_id] = s
+        sent_lookup.append({
+            "recipient_email": s.recipient_email,
+            "provider_thread_id": s.provider_thread_id,
+            "subject": s.subject,
+            "sent_at": s.sent_at,
+        })
+
     provider = get_email_provider_client(db, integration)
-    incoming = provider.fetch_replies(thread_ids=list(thread_map.keys()), since=integration.last_synced_at)
+    if isinstance(provider, SMTPProvider):
+        # Scan from earliest sent date when no replies synced yet, otherwise incremental since last_synced_at
+        has_any_reply = db.execute(select(EmailReply.id).where(EmailReply.workspace_id == integration.workspace_id).limit(1)).first() is not None
+        eff_since = integration.last_synced_at if has_any_reply else None
+        incoming = provider.fetch_replies(thread_ids=list(thread_map.keys()), since=eff_since, sent_lookup=sent_lookup)
+    else:
+        incoming = provider.fetch_replies(thread_ids=list(thread_map.keys()), since=integration.last_synced_at)
 
     new_count = 0
     for msg in incoming:

@@ -31,9 +31,9 @@ class Campaign(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     progress_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     auto_send_authorized: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    followups_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    followups_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     followup_delay_days: Mapped[int] = mapped_column(Integer, nullable=False, default=4)
-    max_followups: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
+    max_followups: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     daily_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
     target_company_count: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     include_resume_link: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

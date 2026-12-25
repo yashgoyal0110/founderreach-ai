@@ -8,8 +8,10 @@ from sqlalchemy.orm import Session
 from app.api.deps import AuthContext, get_auth_context
 from app.core.database import get_db
 from app.models.delivery import EmailReply, Followup, SentEmail, SuppressionEntry
+from app.models.email_integration import EmailIntegration
 from app.schemas.ai import FollowupUpdateRequest, ReplyRecordRequest, SuppressionCreateRequest
-from app.services.reply_service import record_reply_and_suppress_followups
+from app.services.email_providers.base import EmailProviderError
+from app.services.reply_service import record_reply_and_suppress_followups, sync_replies_for_integration
 
 router = APIRouter(prefix="/outreach", tags=["outreach"])
 
@@ -45,6 +47,33 @@ def list_replies(campaign_id: str | None = Query(default=None), ctx: AuthContext
         }
         for r in db.execute(q.order_by(EmailReply.received_at.desc())).scalars().all()
     ]
+
+
+@router.post("/replies/sync")
+def sync_workspace_replies(ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    integrations = db.execute(
+        select(EmailIntegration).where(
+            EmailIntegration.workspace_id == ctx.workspace.id,
+            EmailIntegration.status == "connected",
+            EmailIntegration.deleted_at.is_(None),
+        )
+    ).scalars().all()
+    total_new = 0
+    errors: list[str] = []
+    for integ in integrations:
+        try:
+            total_new += sync_replies_for_integration(db, integ)
+            integ.last_error = None
+            db.commit()
+        except EmailProviderError as exc:
+            db.rollback()
+            err_msg = f"{integ.email_address}: {str(exc)}"
+            errors.append(err_msg)
+            row = db.get(EmailIntegration, integ.id)
+            if row:
+                row.last_error = str(exc)[:400]
+                db.commit()
+    return {"synced_integrations": len(integrations), "new_replies": total_new, "errors": errors}
 
 
 @router.post("/replies", status_code=status.HTTP_201_CREATED)

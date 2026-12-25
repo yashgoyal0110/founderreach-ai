@@ -23,10 +23,6 @@ celery_app.conf.update(
     task_reject_on_worker_lost=True,
     broker_transport_options={"visibility_timeout": 21600},
     beat_schedule={
-        "process-due-followups-every-5m": {
-            "task": "app.workers.tasks.process_due_followups_task",
-            "schedule": 300.0,
-        },
         "poll-inbox-replies-every-10m": {
             "task": "app.workers.tasks.poll_all_replies_task",
             "schedule": 600.0,

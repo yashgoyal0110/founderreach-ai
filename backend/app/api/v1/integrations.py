@@ -16,6 +16,7 @@ from app.services.audit_service import record_audit_log
 from app.services.email_providers.base import EmailProviderError
 from app.services.email_providers.gmail import build_gmail_authorize_url, exchange_gmail_code, is_gmail_configured
 from app.services.email_providers.outlook import build_outlook_authorize_url, exchange_outlook_code, is_outlook_configured
+from app.services.email_providers.smtp import infer_imap_host
 from app.services.reply_service import sync_replies_for_integration
 
 router = APIRouter(prefix="/integrations", tags=["integrations"])
@@ -146,7 +147,12 @@ def connect_smtp(payload: SMTPConnectRequest, ctx: AuthContext = Depends(get_aut
     row.deleted_at, row.display_name, row.status, row.is_default = None, payload.display_name, "connected", payload.is_default
     row.smtp_host, row.smtp_port, row.smtp_username = payload.smtp_host, payload.smtp_port, payload.smtp_username
     row.encrypted_smtp_password = encrypt_secret(payload.smtp_password)
-    row.smtp_use_tls, row.imap_host, row.imap_port, row.last_error = payload.smtp_use_tls, payload.imap_host, payload.imap_port, None
+    row.smtp_use_tls, row.imap_host, row.imap_port, row.last_error = (
+        payload.smtp_use_tls,
+        infer_imap_host(payload.smtp_host, payload.imap_host),
+        payload.imap_port or 993,
+        None,
+    )
     record_audit_log(db, action="integration.connected", resource_type="email_integration", workspace_id=ctx.workspace.id, actor_user_id=ctx.user.id, details={"provider": "smtp"})
     db.commit()
     return _to_resp(row)

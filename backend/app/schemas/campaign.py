@@ -52,9 +52,9 @@ class CampaignCreateRequest(BaseModel):
     email_integration_id: str | None = None
     config: CampaignConfigSchema
     auto_send_authorized: bool = False
-    followups_enabled: bool = True
+    followups_enabled: bool = False
     followup_delay_days: int = Field(default=4, ge=1, le=30)
-    max_followups: int = Field(default=2, ge=0, le=5)
+    max_followups: int = Field(default=0, ge=0, le=5)
     daily_limit: int = Field(default=20, ge=1, le=100)
     target_company_count: int = Field(default=10, ge=1, le=500)
     include_resume_link: bool = False
