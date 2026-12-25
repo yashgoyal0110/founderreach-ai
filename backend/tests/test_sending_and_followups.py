@@ -135,3 +135,78 @@ def test_manual_per_email_and_bulk_followup_job(client, db_session):
         summary = execute_manual_bulk_followup_job(db_session, workspace_id=wid, user_id=uid, job_id=job_id, sent_email_ids=[s2])
     assert summary["sent"] == 1 and summary["skipped"] == 0
 
+
+def test_bounce_autosuppression_ooo_triage_contact_switcher_and_proof_followup(client, db_session):
+    from app.models.contact import CandidateMatch
+    from app.services.bounce_service import extract_bounced_recipients_from_dsn, record_hard_bounce
+
+    reg = register_user(client, "deliverability@example.com", full_name="Yash Builder")
+    hdr = auth_headers(reg["access_token"])
+    uid, wid = reg["user"]["id"], reg["user"]["workspace_id"]
+    integ, camp, comp, ceo_contact, draft = _seed(db_session, uid, wid, recipient="ceo@spade.example.com")
+
+    # Add a technical CTO contact on the same company + CandidateMatch with a secondary proof point
+    cto_contact = Contact(
+        workspace_id=wid, user_id=uid, campaign_id=camp.id, company_id=comp.id,
+        full_name="Cooper Hart", role_title="Co-Founder & CTO",
+        email="cooper@spade.example.com", email_verification_status="verified",
+    )
+    db_session.add(cto_contact)
+    db_session.add(CandidateMatch(
+        workspace_id=wid, campaign_id=camp.id, company_id=comp.id,
+        fit_score=91, matching_skills=["Python", "FastAPI"],
+        relevant_projects=["Built low-latency vector indexing cutting p99 from 180ms to 28ms"],
+    ))
+    db_session.commit()
+
+    # 1. Draft list includes conversion_score, fit_score, and alternate_contacts
+    listed = client.get(f"/api/v1/drafts?campaign_id={camp.id}", headers=hdr).json()
+    assert len(listed) == 1
+    assert listed[0]["fit_score"] == 91.0
+    assert listed[0]["conversion_score"] >= 70
+    assert len(listed[0]["alternate_contacts"]) == 2
+
+    # 2. 1-click contact switcher updates recipient to CTO and swaps salutation with 0 duplicate drafts
+    sw = client.patch(f"/api/v1/drafts/{draft.id}/contact", json={"contact_id": cto_contact.id, "regenerate": False}, headers=hdr)
+    assert sw.status_code == 200, sw.text
+    assert sw.json()["contact_id"] == cto_contact.id
+    assert sw.json()["contact_email"] == "cooper@spade.example.com"
+    assert sw.json()["body"].startswith("Hi Cooper,")
+    assert len(client.get(f"/api/v1/drafts?campaign_id={camp.id}", headers=hdr).json()) == 1
+
+    # 3. Send initial email -> receive OOO ("out of the office") -> classified as auto_reply, excluded from analytics replies, and allows later follow-up with secondary proof point
+    client.post(f"/api/v1/drafts/{draft.id}/approve", headers=hdr)
+    fake = MagicMock()
+    fake.send_email.return_value = SendEmailResult(provider_message_id="msg-spade", provider_thread_id="thr-spade")
+    with patch("app.services.sending_service.get_email_provider_client", return_value=fake):
+        sent_res = client.post(f"/api/v1/drafts/{draft.id}/send", headers=hdr)
+    assert sent_res.status_code == 200
+    sent_id = sent_res.json()["sent_email_id"]
+
+    ooo = client.post("/api/v1/outreach/replies", json={
+        "sent_email_id": sent_id, "sender_email": "cooper@spade.example.com",
+        "subject": "Re: Backend internship", "body_snippet": "Hi there, I'm out of the office for the holidays, returning Jan 4.",
+    }, headers=hdr)
+    assert ooo.status_code == 201 and ooo.json()["sentiment"] == "auto_reply"
+    assert client.get("/api/v1/analytics/overview", headers=hdr).json()["replies_received"] == 0
+
+    with patch("app.services.followup_service.get_email_provider_client", return_value=fake):
+        fu_res = client.post(f"/api/v1/outreach/sent/{sent_id}/followup", json={}, headers=hdr)
+    assert fu_res.status_code == 200
+    sent_fu_body = fake.send_email.call_args.kwargs["body"]
+    assert "Built low-latency vector indexing cutting p99 from 180ms to 28ms" in sent_fu_body
+
+    # 4. DSN hard bounce parsing & auto-suppression (ignoring transient delay notices)
+    delay_dsn = b"From: mailer-daemon@googlemail.com\r\nSubject: Delivery Status Notification (Delay)\r\n\r\nDelivery delayed to cooper@spade.example.com. Will retry."
+    assert extract_bounced_recipients_from_dsn(delay_dsn, {"cooper@spade.example.com"}, "deliverability@example.com") == set()
+
+    hard_dsn = b"From: mailer-daemon@googlemail.com\r\nSubject: Delivery Status Notification (Failure)\r\n\r\nFinal-Recipient: rfc822; cooper@spade.example.com\r\nStatus: 5.1.1 Address not found."
+    bounced_set = extract_bounced_recipients_from_dsn(hard_dsn, {"cooper@spade.example.com"}, "deliverability@example.com")
+    assert bounced_set == {"cooper@spade.example.com"}
+    assert record_hard_bounce(db_session, workspace_id=wid, bounced_email="cooper@spade.example.com") >= 1
+    db_session.commit()
+
+    assert any(s["email"] == "cooper@spade.example.com" and s["reason"] == "hard_bounce" for s in client.get("/api/v1/outreach/suppression", headers=hdr).json())
+    assert client.get("/api/v1/analytics/overview", headers=hdr).json()["delivery_failures"] >= 1
+
+

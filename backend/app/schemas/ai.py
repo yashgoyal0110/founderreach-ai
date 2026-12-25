@@ -103,6 +103,11 @@ class DraftDecisionRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class DraftSwitchContactRequest(BaseModel):
+    contact_id: str = Field(min_length=1, max_length=64)
+    regenerate: bool = False
+
+
 class ReplyRecordRequest(BaseModel):
     sent_email_id: str
     sender_email: str

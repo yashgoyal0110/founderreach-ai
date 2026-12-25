@@ -160,5 +160,44 @@ describe("Kestrel Frontend Core Flows", () => {
     expect(filterAndSortDrafts(withPrior, "AWAITING_APPROVAL", { uniqueFilter: "UNIQUE_COMPANY" }).map((d) => d.id)).toEqual(["fresh", "same-person"]);
     expect(filterAndSortDrafts(withPrior, "AWAITING_APPROVAL", { uniqueFilter: "UNIQUE_PERSON" }).map((d) => d.id)).toEqual(["fresh", "same-co"]);
     expect(pickNextAwaitingDraft(withPrior, "same-co", "UNIQUE_BOTH")?.id).toBe("fresh");
+
+    // Conversion-score ranking places high-fit personal-CTO leads above low-fit generic-inbox leads
+    const conversionRanked: EmailDraftItem[] = [
+      { ...mk("low-fit-role", "AWAITING_APPROVAL", "2026-12-22T15:00:00Z"), fit_score: 32, conversion_score: 28, is_role_inbox: true },
+      { ...mk("high-fit-cto", "AWAITING_APPROVAL", "2026-12-22T10:00:00Z"), fit_score: 91, conversion_score: 93, has_active_hiring: true },
+    ];
+    expect(filterAndSortDrafts(conversionRanked, "AWAITING_APPROVAL").map((d) => d.id)).toEqual(["high-fit-cto", "low-fit-role"]);
+  });
+
+  it("renders 1-click recipient switcher in DraftDetailPane when alternate contacts exist", () => {
+    const onSwitchContact = vi.fn();
+    const draft: EmailDraftItem = {
+      id: "d-sw", campaign_id: "c1", company_id: "co1", contact_id: "ct-ceo",
+      company_name: "Spade", company_website: "https://spade.example.com",
+      contact_name: "Oban CEO", contact_role: "CEO", contact_email: "founders@spade.example.com",
+      contact_email_status: "verified", fit_score: 89, has_active_hiring: true, is_role_inbox: true,
+      alternate_contacts: [
+        { id: "ct-ceo", full_name: "Oban CEO", role_title: "CEO", email: "founders@spade.example.com", email_verification_status: "verified", is_current: true },
+        { id: "ct-cto", full_name: "Cooper CTO", role_title: "CTO", email: "cooper@spade.example.com", email_verification_status: "verified", is_current: false },
+      ],
+      subject: "Backend engineering", body: "Hi Oban,\n\nNote.\n\nBest,\nAlex",
+      word_count: 60, suggested_cta: "10 min chat", personalization_evidence: [], candidate_evidence_refs: [], source_urls: [],
+      audit_passed: true, accuracy_score: 92, personalization_score: 90, relevance_score: 90, style_score: 90,
+      audit_report: { deterministic: { passed: true, violations: [], warnings: [], word_count: 60 } },
+      regeneration_count: 0, status: "AWAITING_APPROVAL", created_at: "", updated_at: "",
+    };
+
+    render(
+      <DraftDetailPane
+        draft={draft} subject={draft.subject} setSubject={() => {}} body={draft.body} setBody={() => {}}
+        busy={false} onSave={() => {}} onRegenerate={() => {}} onApproveAndSend={() => {}} onReject={() => {}}
+        onSwitchContact={onSwitchContact}
+      />
+    );
+    expect(screen.getByText(/89% Fit/i)).toBeInTheDocument();
+    expect(screen.getByText(/Active Hiring/i)).toBeInTheDocument();
+    const switcher = screen.getByLabelText("Switch recipient contact");
+    fireEvent.change(switcher, { target: { value: "ct-cto" } });
+    expect(onSwitchContact).toHaveBeenCalledWith("ct-cto");
   });
 });

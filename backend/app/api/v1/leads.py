@@ -10,11 +10,11 @@ from app.models.contact import CandidateMatch, Contact, ContactEvidence
 from app.models.draft import EmailDraft
 from app.models.research import Company, CompanyEvidence, CompanyResearch
 from app.schemas.ai import ContactEmailUpdateRequest
+from app.services.contact_ranking import rank_contacts_for_outreach
 from app.services.email_enrichment import enrich_contact_email
 from app.services.prior_outreach import build_workspace_prior_sent_lookup, compute_prior_sent_flags
 
 router = APIRouter(prefix="/leads", tags=["leads"])
-EMAIL_RANK = {"verified": 0, "unverified": 1, "unknown": 2, "missing": 3}
 
 
 @router.get("")
@@ -41,8 +41,9 @@ def list_leads(
         fit = match.fit_score if match else None
         if min_fit_score is not None and (fit is None or fit < min_fit_score):
             continue
-        contacts = db.execute(select(Contact).where(Contact.company_id == comp.id, Contact.workspace_id == ctx.workspace.id, Contact.deleted_at.is_(None))).scalars().all()
-        contacts.sort(key=lambda c: (EMAIL_RANK.get(c.email_verification_status, 3), 0 if c.email else 1))
+        contacts = rank_contacts_for_outreach(list(
+            db.execute(select(Contact).where(Contact.company_id == comp.id, Contact.workspace_id == ctx.workspace.id, Contact.deleted_at.is_(None))).scalars().all()
+        ))
         evidence = db.execute(select(CompanyEvidence).where(CompanyEvidence.company_id == comp.id, CompanyEvidence.workspace_id == ctx.workspace.id)).scalars().all()
         drafts = db.execute(select(EmailDraft).where(EmailDraft.company_id == comp.id, EmailDraft.workspace_id == ctx.workspace.id, EmailDraft.deleted_at.is_(None))).scalars().all()
         if s_low and s_low not in " ".join([comp.name, comp.industry, comp.description, comp.website, *(c.full_name for c in contacts)]).lower():

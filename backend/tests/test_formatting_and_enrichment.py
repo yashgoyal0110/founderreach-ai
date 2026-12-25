@@ -69,6 +69,39 @@ def test_email_enrichment_prefers_verified_site_email_and_marks_mx_pattern_unver
     assert res3["email"] == "evan@weaverobotics.com"
     assert res3["status"] == "unverified"
 
+    # Generic support inboxes (info@/hello@/contact@) and academic/ex-employer domains are rejected as verified contacts
+    from app.services.email_enrichment import _PersonEmailLookupSchema, is_domain_aligned_with_company
+    from app.services.contact_ranking import rank_contacts_for_outreach
+    from types import SimpleNamespace
+
+    assert is_domain_aligned_with_company("cto@machenta.example.com", "https://machenta.example.com") is True
+    assert is_domain_aligned_with_company("aekblaw@media.mit.edu", "https://rendezvousrobotics.com") is False
+    assert is_domain_aligned_with_company("zehanw@twitter.com", "https://startup.example.com") is False
+
+    stale_lookup = _PersonEmailLookupSchema(
+        email="aekblaw@media.mit.edu",
+        source_url="https://media.mit.edu/people/aekblaw",
+        is_direct_public_match=True,
+    )
+    with patch("app.services.email_enrichment.gemini_service.generate_structured", return_value=(stale_lookup, [])), \
+         patch("app.services.email_enrichment.check_domain_has_mx", return_value=True):
+        res4 = enrich_contact_email(
+            db_session, full_name="Ariel Ekblaw", role_title="Co-Founder",
+            company_name="Rendezvous", company_website="https://rendezvous.example.com",
+            site_emails=[{"email": "info@rendezvous.example.com", "source_url": "https://rendezvous.example.com", "source_title": "Home"}],
+            workspace_id="w1", user_id="u1", campaign_id="c1",
+        )
+    assert res4["email"] == "ariel@rendezvous.example.com"
+    assert res4["status"] == "unverified"
+
+    # Technical decision-makers with personal emails outrank CEO, founders@ role inbox, and Board Chair
+    c_board = SimpleNamespace(full_name="Board Person", role_title="Co-Founder & Board Chair", email="board@co.example.com", email_verification_status="verified")
+    c_role = SimpleNamespace(full_name="CEO Person", role_title="Co-Founder & CEO", email="founders@co.example.com", email_verification_status="verified")
+    c_ceo = SimpleNamespace(full_name="CEO Personal", role_title="Co-Founder & CEO", email="ceo@co.example.com", email_verification_status="verified")
+    c_cto = SimpleNamespace(full_name="CTO Personal", role_title="Co-Founder & CTO", email="cto@co.example.com", email_verification_status="verified")
+    ranked = rank_contacts_for_outreach([c_board, c_role, c_ceo, c_cto])
+    assert [c.full_name for c in ranked] == ["CTO Personal", "CEO Personal", "CEO Person", "Board Person"]
+
 
 def test_resume_link_included_in_assembled_email_and_campaign_api(client):
     from tests.conftest import auth_headers, register_user

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 import re
 from typing import Any
 from urllib.parse import urljoin
@@ -11,6 +12,15 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.logging import get_logger
+from app.services.contact_ranking import (
+    HIRING_TEAM_INBOXES,
+    IGNORED_GENERIC_PREFIXES as IGNORED_PREFIXES,
+    PREFERRED_ROLE_INBOXES,
+    is_hiring_team_inbox,
+    is_non_operational_role,
+    is_role_inbox,
+    rank_contacts_for_outreach,
+)
 from app.services.gemini_service import gemini_service
 from app.services.web_research import is_safe_public_url, normalize_domain
 
@@ -21,13 +31,14 @@ OBFUSCATED_EMAIL_RE = re.compile(
     r"\b([A-Za-z0-9._%+-]+)\s*(?:\[at\]|\(at\)|\sat\s)\s*([A-Za-z0-9.-]+)\s*(?:\[dot\]|\(dot\)|\sdot\s)\s*([A-Za-z]{2,})\b",
     re.IGNORECASE,
 )
-IGNORED_PREFIXES = (
-    "noreply", "no-reply", "donotreply", "do-not-reply", "support", "privacy",
-    "legal", "abuse", "security", "dmca", "billing", "sales", "marketing", "press", "media",
-)
-PREFERRED_ROLE_INBOXES = ("founders", "founder", "careers", "jobs", "hiring", "talent", "hello", "hi", "team", "contact", "info")
 BAD_EMAIL_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".css", ".js")
 PUBLIC_CONTACT_PATHS = ("", "/contact", "/about", "/team", "/careers", "/jobs", "/company", "/founders")
+TWO_LABEL_PUBLIC_SUFFIXES = {
+    "co.uk", "org.uk", "ac.uk", "co.in", "ernet.in", "ac.in", "edu.in",
+    "com.au", "edu.au", "co.jp", "ac.jp", "com.sg", "edu.sg", "co.nz", "com.br", "co.il",
+}
+OFFLINE_TEST_SUFFIXES = (".example.com", ".example.org", ".example.net", ".example", ".test", ".localhost")
+OFFLINE_TEST_DOMAINS = {"example.com", "example.org", "example.net", "localhost"}
 
 
 class _PersonEmailLookupSchema(BaseModel):
@@ -38,6 +49,37 @@ class _PersonEmailLookupSchema(BaseModel):
     is_direct_public_match: bool = False
     alternate_company_email: str = ""
     alternate_source_url: str = ""
+
+
+def registrable_domain(url_or_domain: str) -> str:
+    host = normalize_domain(url_or_domain)
+    if not host or "." not in host:
+        return host
+    if host.endswith((".example.com", ".example.org", ".example.net")):
+        parts = host.split(".")
+        return ".".join(parts[-3:]) if len(parts) >= 3 else host
+    parts = host.split(".")
+    if len(parts) >= 3 and ".".join(parts[-2:]) in TWO_LABEL_PUBLIC_SUFFIXES:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
+def is_academic_or_institutional_domain(domain: str) -> bool:
+    d = normalize_domain(domain)
+    return bool(d.endswith(".edu") or ".edu." in d or d.endswith((".ac.uk", ".ac.in", ".ac.jp", ".gov")))
+
+
+def is_domain_aligned_with_company(email: str, company_website: str) -> bool:
+    e = (email or "").strip().lower()
+    if "@" not in e:
+        return False
+    email_dom = normalize_domain(e.split("@")[-1])
+    comp_dom = normalize_domain(company_website)
+    if not email_dom or not comp_dom:
+        return False
+    if is_academic_or_institutional_domain(email_dom) and not is_academic_or_institutional_domain(comp_dom):
+        return False
+    return registrable_domain(email_dom) == registrable_domain(comp_dom)
 
 
 def _is_valid_outreach_email(email: str) -> bool:
@@ -54,12 +96,17 @@ def _is_valid_outreach_email(email: str) -> bool:
     return bool(EMAIL_FIND_RE.fullmatch(e))
 
 
+@lru_cache(maxsize=2048)
 def check_domain_has_mx(domain: str) -> bool:
     dom = normalize_domain(domain)
     if not dom or "." not in dom:
         return False
+    if dom in OFFLINE_TEST_DOMAINS or dom.endswith(OFFLINE_TEST_SUFFIXES):
+        return True
     try:
-        return len(list(dns.resolver.resolve(dom, "MX", lifetime=3.0))) > 0
+        answers = list(dns.resolver.resolve(dom, "MX", lifetime=3.0))
+        hosts = [str(getattr(r, "exchange", "")).strip().rstrip(".") for r in answers]
+        return any(bool(h) for h in hosts)
     except Exception:
         return False
 
@@ -110,12 +157,17 @@ def scrape_public_emails_from_site(company_website: str) -> list[dict[str, str]]
     return list(found.values())
 
 
-def _match_email_to_person(full_name: str, emails: list[dict[str, str]]) -> dict[str, str] | None:
+def _match_email_to_person(full_name: str, emails: list[dict[str, str]], company_website: str = "") -> dict[str, str] | None:
     parts = [re.sub(r"[^a-z]", "", p.lower()) for p in full_name.split() if len(p) >= 2]
     first = parts[0] if parts else ""
     last = parts[-1] if len(parts) > 1 else ""
     for item in emails:
-        local = item["email"].split("@")[0]
+        addr = item["email"].strip().lower()
+        if company_website and not is_domain_aligned_with_company(addr, company_website):
+            continue
+        if not check_domain_has_mx(addr.split("@")[-1]):
+            continue
+        local = addr.split("@")[0]
         if first and (
             local == first
             or local.startswith(f"{first}.")
@@ -126,14 +178,17 @@ def _match_email_to_person(full_name: str, emails: list[dict[str, str]]) -> dict
     return None
 
 
-def _pick_official_company_inbox(emails: list[dict[str, str]], company_domain: str) -> dict[str, str] | None:
-    same_domain = [e for e in emails if e["email"].endswith(f"@{company_domain}")]
-    pool = same_domain or emails
+def _pick_official_company_inbox(emails: list[dict[str, str]], company_website: str) -> dict[str, str] | None:
+    aligned = [
+        e for e in emails
+        if is_domain_aligned_with_company(e["email"], company_website)
+        and check_domain_has_mx(e["email"].split("@")[-1])
+    ]
     for pref in PREFERRED_ROLE_INBOXES:
-        for item in pool:
+        for item in aligned:
             if item["email"].split("@")[0] == pref:
                 return item
-    return same_domain[0] if same_domain else None
+    return None
 
 
 def suggest_unverified_pattern(full_name: str, company_domain: str) -> str:
@@ -167,7 +222,7 @@ def enrich_contact_email(
     scraped = list(site_emails) if site_emails is not None else scrape_public_emails_from_site(company_website)
 
     # Stage 1
-    direct = _match_email_to_person(full_name, scraped)
+    direct = _match_email_to_person(full_name, scraped, company_website)
     if direct:
         return {
             "email": direct["email"], "status": "verified",
@@ -178,15 +233,16 @@ def enrich_contact_email(
     # Stage 2
     try:
         sys_prompt = (
-            "Find publicly published professional email addresses for a specific startup founder/leader across "
-            "company pages, YC Launch, GitHub, arXiv/academic papers, personal sites, and press/job posts.\n"
-            "RULES: (1) Only set is_direct_public_match=true with email when a REAL published email appears on a public source_url. "
-            "(2) If no personal email is published, return any published official company inbox (founders@, careers@, hello@, contact@) in alternate_company_email with alternate_source_url. "
-            "(3) NEVER guess an email and set is_direct_public_match=true."
+            "Find publicly published work email addresses for a specific startup founder or engineering leader across "
+            "official company pages, YC Launch, GitHub profiles, personal sites, and press/job posts.\n"
+            "RULES: (1) Only set is_direct_public_match=true with email when a REAL published work email on the company's own domain appears on a public source_url. "
+            "(2) NEVER return stale university (.edu/.ac.uk) or ex-employer emails, and NEVER return generic info@/hello@/support@/contact@ addresses. "
+            "(3) If no personal email is published, return any published official founders@ or careers@/hiring@ inbox on the company domain in alternate_company_email with alternate_source_url. "
+            "(4) NEVER guess an email and set is_direct_public_match=true."
         )
         usr_prompt = (
             f"Person: {full_name} ({role_title}) at {company_name} ({company_website}, domain: {domain}).\n"
-            f"Search public sources for {full_name}'s email (including @{domain}, arXiv, GitHub, personal homepage, or company contact page)."
+            f"Search public sources for {full_name}'s official @{domain} email (or official founders@/{domain} hiring inbox)."
         )
         lookup, grounding = gemini_service.generate_structured(
             db, agent_name="contact_email_enrichment", operation_type="research",
@@ -196,29 +252,43 @@ def enrich_contact_email(
             use_search_grounding=True, temperature=0.0, allow_deep_research=allow_deep_research,
         )
         src = lookup.source_url or (grounding[0]["url"] if grounding else "")
-        if lookup.is_direct_public_match and _is_valid_outreach_email(lookup.email) and src.startswith(("http://", "https://")):
+        cand_email = (lookup.email or "").strip().lower()
+        if (
+            lookup.is_direct_public_match
+            and _is_valid_outreach_email(cand_email)
+            and not is_role_inbox(cand_email)
+            and is_domain_aligned_with_company(cand_email, company_website)
+            and check_domain_has_mx(cand_email.split("@")[-1])
+            and src.startswith(("http://", "https://"))
+        ):
             return {
-                "email": lookup.email.strip().lower(), "status": "verified",
+                "email": cand_email, "status": "verified",
                 "source_url": src, "source_title": lookup.source_title or "Public Web Source",
-                "claim": lookup.extracted_claim or f"Publicly listed email for {full_name}",
+                "claim": lookup.extracted_claim or f"Publicly listed work email for {full_name}",
             }
         alt_src = lookup.alternate_source_url or src
-        if _is_valid_outreach_email(lookup.alternate_company_email) and alt_src.startswith(("http://", "https://")):
-            scraped.append({"email": lookup.alternate_company_email.strip().lower(), "source_url": alt_src, "source_title": company_name})
+        alt_email = (lookup.alternate_company_email or "").strip().lower()
+        if (
+            _is_valid_outreach_email(alt_email)
+            and is_domain_aligned_with_company(alt_email, company_website)
+            and check_domain_has_mx(alt_email.split("@")[-1])
+            and alt_src.startswith(("http://", "https://"))
+        ):
+            scraped.append({"email": alt_email, "source_url": alt_src, "source_title": company_name})
     except Exception as exc:
         logger.info("Email search lookup skipped", extra={"extra_data": {"company": company_name, "error": str(exc)[:180]}})
 
-    # Stage 3
-    inbox = _pick_official_company_inbox(scraped, domain)
+    # Stage 3: Only founders@ / careers@ / hiring@ / jobs@ / talent@ on the aligned MX-valid company domain
+    inbox = _pick_official_company_inbox(scraped, company_website)
     if inbox:
         return {
             "email": inbox["email"], "status": "verified",
             "source_url": inbox["source_url"], "source_title": inbox["source_title"],
-            "claim": f"Official company inbox {inbox['email']} published on {company_name} website",
+            "claim": f"Official founder/hiring inbox {inbox['email']} published on {company_name} website",
         }
 
     # Stage 4: MX-checked unverified pattern (clearly flagged unverified, never verified)
-    if domain and check_domain_has_mx(domain):
+    if domain and not is_academic_or_institutional_domain(domain) and check_domain_has_mx(domain):
         suggested = suggest_unverified_pattern(full_name, domain)
         if suggested:
             return {

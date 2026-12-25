@@ -12,7 +12,7 @@ export function DraftDetailPane({
   subject, setSubject, body, setBody,
   busy, onSave, onReformat, onRegenerate, onApproveAndSend, onReject,
   onSendFollowup,
-  onUpdateContactEmail, onEnrichContactEmail,
+  onUpdateContactEmail, onEnrichContactEmail, onSwitchContact,
 }: {
   draft: EmailDraftItem;
   subject: string; setSubject: (s: string) => void;
@@ -23,6 +23,7 @@ export function DraftDetailPane({
   onSendFollowup?: () => void;
   onUpdateContactEmail?: (email: string) => void;
   onEnrichContactEmail?: () => void;
+  onSwitchContact?: (contactId: string) => void;
 }) {
   const [viewMode, setViewMode] = useState<"preview" | "edit">("preview");
   const [emailInput, setEmailInput] = useState(draft.contact_email || "");
@@ -44,11 +45,22 @@ export function DraftDetailPane({
               <span className="text-muted-foreground/50">·</span>
               <span className="text-sm font-medium text-foreground">{draft.contact_name}</span>
               <span className="text-xs text-muted-foreground">({draft.contact_role})</span>
+              {typeof draft.fit_score === "number" && (
+                <span className="inline-flex items-center rounded-md border border-primary/25 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary tabular-nums">
+                  {Math.round(draft.fit_score)}% Fit
+                </span>
+              )}
+              {draft.has_active_hiring && (
+                <span className="inline-flex items-center rounded-md border border-emerald-700/20 bg-emerald-700/10 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
+                  Active Hiring
+                </span>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span>To: <strong className="font-medium text-foreground">{draft.contact_email || "Missing email"}</strong></span>
               <StatusBadge status={draft.contact_email_status} />
+              {draft.is_role_inbox && <StatusBadge status="ROLE_INBOX" />}
               {onEnrichContactEmail && !isSent && (
                 <button type="button" onClick={onEnrichContactEmail} disabled={busy} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
                   <Search className="h-3 w-3" /> Find Email
@@ -58,6 +70,28 @@ export function DraftDetailPane({
                 <button type="button" onClick={() => { setEmailInput(draft.contact_email || ""); setEditingEmail(!editingEmail); }} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
                   <Edit3 className="h-3 w-3" /> Edit Email
                 </button>
+              )}
+              {onSwitchContact && !isSent && draft.alternate_contacts && draft.alternate_contacts.length > 1 && (
+                <label className="inline-flex items-center gap-1.5 text-xs">
+                  <span className="text-muted-foreground">Switch person:</span>
+                  <select
+                    aria-label="Switch recipient contact"
+                    value={draft.contact_id}
+                    disabled={busy}
+                    onChange={(e) => {
+                      if (e.target.value && e.target.value !== draft.contact_id) {
+                        onSwitchContact(e.target.value);
+                      }
+                    }}
+                    className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:border-primary/60 focus:outline-none"
+                  >
+                    {draft.alternate_contacts.map((ct) => (
+                      <option key={ct.id} value={ct.id}>
+                        {ct.full_name} ({ct.role_title}){ct.email ? ` · ${ct.email}` : " · no email"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               )}
             </div>
           </div>

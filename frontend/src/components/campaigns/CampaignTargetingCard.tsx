@@ -4,9 +4,9 @@ import type { CampaignConfig } from "@/lib/types";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/primitives";
 import { TagInput } from "@/components/ui/TagInput";
 
-const GEO_SUGGESTIONS = ["United States", "India", "United Kingdom", "Europe", "Canada", "Singapore", "Remote"];
-const STAGE_SUGGESTIONS = ["Pre-Seed", "Seed", "Series A", "Series B"];
-const CONTACT_SUGGESTIONS = ["Founder", "CEO", "CTO", "VP Engineering", "Engineering Manager", "Hiring Manager"];
+const GEO_SUGGESTIONS = ["United States", "India", "United Kingdom", "Germany", "Canada", "Singapore", "Europe", "Remote"];
+const STAGE_SUGGESTIONS = ["Seed", "Series A", "Series B", "Pre-Seed"];
+const CONTACT_SUGGESTIONS = ["CTO", "VP Engineering", "Head of Engineering", "Head of AI", "Engineering Manager", "Founding Engineer", "Founder", "CEO"];
 const ROLE_SUGGESTIONS = ["Backend Engineer", "Full Stack Engineer", "GenAI Engineer", "Robotics Engineer", "ML Engineer", "SDE Intern"];
 
 export function CampaignTargetingCard({

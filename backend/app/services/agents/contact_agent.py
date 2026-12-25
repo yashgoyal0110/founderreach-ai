@@ -5,10 +5,22 @@ import re
 from sqlalchemy.orm import Session
 
 from app.schemas.ai import ContactDiscoveryOutputSchema, EvidenceItemSchema
-from app.services.email_enrichment import enrich_contact_email, scrape_public_emails_from_site
+from app.services.email_enrichment import (
+    _is_valid_outreach_email,
+    check_domain_has_mx,
+    enrich_contact_email,
+    is_domain_aligned_with_company,
+    is_non_operational_role,
+    rank_contacts_for_outreach,
+    scrape_public_emails_from_site,
+)
 from app.services.gemini_service import gemini_service
 
 EMAIL_PATTERN = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+DEFAULT_TECHNICAL_TARGETS = [
+    "CTO", "VP Engineering", "Head of Engineering", "Head of AI",
+    "Engineering Manager", "Founding Engineer", "Founder",
+]
 
 
 def identify_decision_makers(
@@ -22,30 +34,33 @@ def identify_decision_makers(
     user_id: str,
     campaign_id: str,
 ) -> tuple[ContactDiscoveryOutputSchema, list[dict[str, str]]]:
-    """Agent 3: Finds verifiable founders, CEOs, CTOs, engineering leads, and hiring managers."""
+    """Agent 3: Finds diverse operational technical & hiring leaders (CTOs, VP/Head of Eng, EMs, Founding Engs, Founders)."""
     system_instruction = (
-        "You are the Founder and Decision-Maker Identification Agent.\n"
+        "You are the Technical Decision-Maker & Founder Identification Agent.\n"
         "NON-NEGOTIABLE RULES:\n"
-        "1. Identify real decision-makers currently at the specified company matching target_contacts.\n"
-        "2. Never assume someone is a founder based on a similar name; confirm they are associated with this exact company.\n"
-        "3. Every contact must include at least one public source_url in evidence.\n"
-        "4. NEVER guess email addresses from name patterns (e.g. firstname@domain.com) and mark them as 'verified'.\n"
-        "5. Only set email_verification_status='verified' if an explicit public email appears on an official source URL. "
-        "Otherwise set email='' and email_verification_status='missing' (or 'unverified' if unconfirmed)."
+        "1. Identify 2 to 3 diverse, currently active OPERATIONAL decision-makers at the exact company — prioritizing "
+        "technical & hiring leaders (CTO, VP/Head of Engineering, Head of AI, Engineering Manager, Founding/Lead Engineer) "
+        "alongside technical Founders/CEO.\n"
+        "2. EXCLUDE non-operational governance or external roles: Board Chair, Board Member, Advisor, Investor, Professor, Visiting Scholar.\n"
+        "3. Never assume someone works at this company based on a similar name; verify exact company association.\n"
+        "4. Every contact must include at least one public source_url in evidence.\n"
+        "5. NEVER return stale academic (.edu/.ac.uk), ex-employer, or generic customer support (info@/hello@/contact@/help@) emails.\n"
+        "6. NEVER guess email addresses from name patterns and mark them as 'verified'. Only set email_verification_status='verified' "
+        "if an explicit public email on the company's own domain appears on an official source URL; otherwise set email='' and email_verification_status='missing'."
     )
-    # Scrape public company pages once to give Agent 3 real published emails if available
     site_emails = scrape_public_emails_from_site(company_website)
     scraped_note = (
-        f"\nPublic emails found directly on {company_website}: {json.dumps(site_emails[:8])}\n"
+        f"\nPublic outreach-eligible emails found directly on {company_website}: {json.dumps(site_emails[:8])}\n"
         if site_emails
         else ""
     )
+    effective_targets = target_contacts or DEFAULT_TECHNICAL_TARGETS
     user_prompt = (
         f"Company: {company_name}\nWebsite: {company_website}\n"
-        f"Target Contact Roles: {json.dumps(target_contacts or ['Founder', 'CEO', 'CTO', 'Engineering Lead'])}\n"
+        f"Target Contact Roles: {json.dumps(effective_targets)}\n"
         f"{scraped_note}"
         f"Known Company Context:\n{company_research_summary[:3000]}\n"
-        "Find 1 to 3 relevant decision-makers with verifiable evidence and public email addresses when available."
+        "Find up to 3 relevant operational decision-makers (prioritizing CTO / VP or Head of Engineering / Head of AI / Engineering Manager / Founding Engineer / Founder) with verifiable evidence."
     )
 
     result, grounding_sources = gemini_service.generate_structured(
@@ -63,13 +78,24 @@ def identify_decision_makers(
         temperature=0.1,
     )
 
-    # Deterministic safeguard + multi-stage email enrichment for missing emails
-    for contact in result.contacts:
+    # Filter out pure non-operational governance roles (e.g. Board Chair / Advisor / Professor) if operational contacts exist
+    operational = [c for c in result.contacts if not is_non_operational_role(c.role_title)]
+    candidates = (operational or result.contacts)[:3]
+
+    # Deterministic domain/MX safeguard + multi-stage email enrichment for missing/rejected emails
+    for contact in candidates:
         valid_evidence = [e for e in contact.evidence if e.source_url.startswith(("http://", "https://"))]
         contact.evidence = valid_evidence
         if not valid_evidence:
             contact.identity_verification_status = "unverified"
-        if not contact.email or not EMAIL_PATTERN.match(contact.email.strip()):
+        cand_email = (contact.email or "").strip().lower()
+        if (
+            not cand_email
+            or not EMAIL_PATTERN.match(cand_email)
+            or not _is_valid_outreach_email(cand_email)
+            or not is_domain_aligned_with_company(cand_email, company_website)
+            or not check_domain_has_mx(cand_email.split("@")[-1])
+        ):
             contact.email = ""
             contact.email_verification_status = "missing"
         elif contact.email_verification_status == "verified" and not valid_evidence:
@@ -101,7 +127,5 @@ def identify_decision_makers(
                         )
                     )
 
-    # Sort contacts so verified emails come first, then unverified, then missing
-    rank = {"verified": 0, "unverified": 1, "unknown": 2, "missing": 3}
-    result.contacts.sort(key=lambda c: (rank.get(c.email_verification_status, 3), 0 if c.email else 1))
+    result.contacts = rank_contacts_for_outreach(candidates)
     return result, grounding_sources

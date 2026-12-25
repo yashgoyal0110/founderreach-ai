@@ -23,13 +23,19 @@ def discover_companies(
     seen = set(existing_domains or set())
     system_instruction = (
         "You are the Company Discovery Agent. Use Google Search grounding to find REAL, currently operating startups "
-        "and companies that match the CampaignConfig and CandidateProfile.\n"
+        "and growth-stage tech companies that match the CampaignConfig and CandidateProfile.\n"
         "NON-NEGOTIABLE RULES:\n"
         "1. NEVER invent or fabricate company names, websites, funding stages, or locations.\n"
         "2. Every company must have a real official website URL (https://...) and a discovery_source_url.\n"
-        "3. Mark stage as 'unknown' if funding stage cannot be verified.\n"
-        "4. Exclude organizations matching exclusion_criteria and avoid duplicates.\n"
-        "5. Do not repeat any domain in existing_domains."
+        "3. ACTIVE HIRING & STAGE BALANCE: Strongly prioritize companies with verifiable active engineering hiring "
+        "(live /careers or /jobs pages, Ashby, Greenhouse, Lever, Workable, or YC Work at a Startup listings) and recent funding momentum. "
+        "Unless CampaignConfig explicitly restricts company_stages to 'Pre-Seed', prioritize Seed, Series A, and Series B companies "
+        "(typically 10–150 employees with budget to hire engineers) rather than 1–2 person dormant Pre-Seed projects.\n"
+        "4. GEOGRAPHIC DIVERSITY: Strictly obey CampaignConfig geographies and remote_preference, while distributing discoveries across "
+        "multiple eligible tech hubs (e.g., NYC, Bay Area, Seattle, Austin, Boston, London, Berlin/Munich, Bengaluru, Toronto, Singapore, EU hubs "
+        "when allowed by the user's geographies/remote settings) instead of clustering every company in a single city.\n"
+        "5. Mark stage as 'unknown' if funding stage cannot be verified.\n"
+        "6. Exclude organizations matching exclusion_criteria and never repeat any domain in existing_domains."
     )
     deduped: list[DiscoveredCompanySchema] = []
     all_sources: list[dict[str, str]] = []

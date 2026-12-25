@@ -13,6 +13,7 @@ from app.models.draft import EmailApproval, EmailDraft
 from app.models.email_integration import EmailIntegration
 from app.services.agents.email_formatter import ensure_resume_tracking_in_body
 from app.services.audit_service import record_audit_log
+from app.services.email_enrichment import check_domain_has_mx
 from app.services.email_providers.base import EmailProviderError
 from app.services.email_providers.factory import get_email_provider_client
 
@@ -150,6 +151,12 @@ def send_approved_draft(
         draft.status = "SUPPRESSED"
         db.flush()
         raise SendingGuardError(f"Recipient {recipient} is on the workspace suppression list.")
+
+    recip_domain = recipient.split("@")[-1] if "@" in recipient else ""
+    if not recip_domain or not check_domain_has_mx(recip_domain):
+        raise SendingGuardError(
+            f"Domain '{recip_domain}' has no valid mail server (MX record); send blocked to protect your sender reputation."
+        )
 
     dup = db.execute(
         select(SentEmail.id).where(

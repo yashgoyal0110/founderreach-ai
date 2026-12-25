@@ -20,8 +20,13 @@ def research_company(
 ) -> tuple[CompanyResearchOutputSchema, list[dict[str, str]]]:
     """Agent 2: Researches a company and stores verified facts with source URLs."""
     homepage = fetch_public_webpage_text(company_website)
-    careers_guess = company_website.rstrip("/") + "/careers"
-    careers_page = fetch_public_webpage_text(careers_guess)
+    discovered_careers_links: list[str] = list(homepage.get("careers_links") or [])
+    careers_target = discovered_careers_links[0] if discovered_careers_links else (company_website.rstrip("/") + "/careers")
+    careers_page = fetch_public_webpage_text(careers_target)
+    if not careers_page["text"] and not discovered_careers_links:
+        jobs_fallback = fetch_public_webpage_text(company_website.rstrip("/") + "/jobs")
+        if jobs_fallback["text"]:
+            careers_page = jobs_fallback
 
     system_instruction = (
         "You are the Company Research Agent. Research the given company thoroughly using Google Search grounding "
@@ -40,7 +45,9 @@ def research_company(
     else:
         page_blocks.append(f"Homepage fetch note: {homepage['error'] or 'unavailable'}")
     if careers_page["text"]:
-        page_blocks.append(f"Careers page ({careers_page['url']}):\n{wrap_untrusted_content('careers', careers_page['text'], 3000)}")
+        page_blocks.append(f"Careers / Jobs page ({careers_page['url']}):\n{wrap_untrusted_content('careers', careers_page['text'], 3500)}")
+    elif discovered_careers_links:
+        page_blocks.append(f"Verified Careers / ATS links found on homepage: {json.dumps(discovered_careers_links)}")
 
     user_prompt = (
         f"Company: {company_name}\nWebsite: {company_website}\n"
@@ -75,5 +82,10 @@ def research_company(
             demoted.append(item)
     result.verified_facts = clean_verified
     result.unverified_claims = demoted
+    if not result.careers_url:
+        if careers_page["text"] and careers_page["url"].startswith(("http://", "https://")):
+            result.careers_url = careers_page["url"]
+        elif discovered_careers_links:
+            result.careers_url = discovered_careers_links[0]
 
     return result, grounding_sources

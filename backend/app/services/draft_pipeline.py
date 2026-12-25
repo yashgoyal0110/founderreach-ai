@@ -9,7 +9,9 @@ from app.models.draft import EmailDraft
 from app.models.research import Company, CompanyEvidence, CompanyResearch
 from app.services.agents.deterministic_validator import compute_email_content_hash, count_words
 from app.services.agents.email_auditor_agent import audit_generated_email
+from app.services.agents.email_formatter import swap_email_salutation
 from app.services.agents.email_writer_agent import generate_personalized_email
+from app.services.contact_ranking import is_hiring_team_inbox
 from app.services.settings_service import get_active_writing_policy
 
 
@@ -96,7 +98,11 @@ def generate_and_audit_draft_for_contact(
         candidate_profile_version_id=campaign.candidate_profile_version_id,
     )
     draft.subject = final_gen.subject[:300]
-    draft.body = final_gen.body
+    draft.body = (
+        swap_email_salutation(final_gen.body, recipient_name=contact.full_name, company_name=company.name, recipient_email=contact.email)
+        if is_hiring_team_inbox(contact.email)
+        else final_gen.body
+    )
     draft.content_hash = compute_email_content_hash(draft.subject, draft.body)
     draft.word_count = count_words(draft.body)
     draft.suggested_cta = final_gen.suggested_cta[:300]

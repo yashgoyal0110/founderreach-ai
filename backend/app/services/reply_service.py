@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.delivery import EmailReply, Followup, SentEmail, SuppressionEntry
 from app.models.email_integration import EmailIntegration
+from app.services.bounce_service import sync_bounces_for_integration
 from app.services.email_providers.factory import get_email_provider_client
 from app.services.email_providers.smtp import SMTPProvider
 from app.services.sending_service import is_email_suppressed
@@ -19,6 +20,37 @@ OPT_OUT_KEYWORDS = (
     "opt-out",
     "take me off",
 )
+OOO_KEYWORDS = (
+    "out of office",
+    "out of the office",
+    "automatic reply",
+    "auto-reply",
+    "autoreply",
+    "on vacation",
+    "away from my email",
+    "currently out of",
+    "limited access to email",
+)
+TICKET_AUTO_ACK_KEYWORDS = (
+    "thanks for contacting us",
+    "thank you for contacting us",
+    "our team will get back to you",
+    "ticket has been created",
+    "we received your request",
+    "we have received your message",
+)
+NEGATIVE_NOT_HIRING_KEYWORDS = (
+    "not hiring",
+    "aren't hiring",
+    "are not hiring",
+    "no open roles",
+    "no openings",
+    "no current openings",
+    "not looking to hire",
+    "freeze on hiring",
+    "not adding",
+    "not recruiting",
+)
 POSITIVE_KEYWORDS = (
     "let's chat",
     "happy to chat",
@@ -31,14 +63,21 @@ POSITIVE_KEYWORDS = (
 )
 
 
-def classify_reply(snippet: str) -> tuple[str, bool]:
-    low = (snippet or "").lower()
+def is_ooo_reply(snippet: str, subject: str = "") -> bool:
+    combined = f"{subject or ''} {snippet or ''}".lower()
+    return any(k in combined for k in OOO_KEYWORDS)
+
+
+def classify_reply(snippet: str, subject: str = "") -> tuple[str, bool]:
+    low = f"{subject or ''} {snippet or ''}".lower()
     if any(k in low for k in OPT_OUT_KEYWORDS):
         return "opt_out", True
+    if any(k in low for k in OOO_KEYWORDS) or any(k in low for k in TICKET_AUTO_ACK_KEYWORDS):
+        return "auto_reply", False
+    if any(k in low for k in NEGATIVE_NOT_HIRING_KEYWORDS):
+        return "negative", False
     if any(k in low for k in POSITIVE_KEYWORDS):
         return "positive", False
-    if "out of office" in low or "automatic reply" in low:
-        return "auto_reply", False
     return "neutral", False
 
 
@@ -76,7 +115,7 @@ def record_reply_and_suppress_followups(
     if existing:
         return existing
 
-    auto_sentiment, auto_opt_out = classify_reply(body_snippet)
+    auto_sentiment, auto_opt_out = classify_reply(body_snippet, subject)
     final_sentiment = sentiment or auto_sentiment
     final_opt_out = auto_opt_out if is_opt_out is None else is_opt_out
     if final_sentiment == "opt_out":
@@ -98,12 +137,24 @@ def record_reply_and_suppress_followups(
     db.add(reply)
     db.flush()
 
-    cancel_pending_followups(
-        db,
-        sent_email_id=sent_email.id,
-        status="cancelled_opt_out" if final_opt_out else "cancelled_reply",
-        reason="Recipient opted out" if final_opt_out else "Recipient replied",
-    )
+    if final_sentiment == "auto_reply" and is_ooo_reply(body_snippet, subject) and not final_opt_out:
+        # Defer scheduled follow-ups by +5 days instead of cancelling when recipient is simply Out of Office
+        pending = db.execute(
+            select(Followup).where(Followup.sent_email_id == sent_email.id, Followup.status == "scheduled")
+        ).scalars().all()
+        base_dt = received_at or datetime.now(timezone.utc)
+        for fu in pending:
+            target_dt = base_dt + timedelta(days=5)
+            if fu.scheduled_for < target_dt:
+                fu.scheduled_for = target_dt
+        db.flush()
+    else:
+        cancel_pending_followups(
+            db,
+            sent_email_id=sent_email.id,
+            status="cancelled_opt_out" if final_opt_out else "cancelled_reply",
+            reason="Recipient opted out" if final_opt_out else "Recipient replied",
+        )
 
     if final_opt_out and not is_email_suppressed(db, workspace_id, sender_email):
         db.add(
@@ -120,6 +171,9 @@ def record_reply_and_suppress_followups(
 
 
 def sync_replies_for_integration(db: Session, integration: EmailIntegration) -> int:
+    # First sync any hard-bounce DSNs so bounced SentEmails are marked & suppressed immediately
+    sync_bounces_for_integration(db, integration)
+
     sent_rows = db.execute(
         select(SentEmail).where(
             SentEmail.workspace_id == integration.workspace_id,

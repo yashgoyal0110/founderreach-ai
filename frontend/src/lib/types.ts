@@ -191,6 +191,20 @@ export interface EmailDraftItem {
   contact_role: string;
   contact_email: string | null;
   contact_email_status: string;
+  fit_score?: number | null;
+  hiring_signals_count?: number;
+  has_active_hiring?: boolean;
+  is_role_inbox?: boolean;
+  conversion_score?: number;
+  alternate_contacts?: Array<{
+    id: string;
+    full_name: string;
+    role_title: string;
+    email: string | null;
+    email_verification_status: string;
+    is_role_inbox?: boolean;
+    is_current?: boolean;
+  }>;
   subject: string;
   body: string;
   word_count: number;

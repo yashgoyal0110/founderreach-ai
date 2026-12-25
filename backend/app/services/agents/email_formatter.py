@@ -109,6 +109,37 @@ def _split_sentences(block: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
+def format_salutation_for_contact(*, recipient_name: str = "", company_name: str = "", recipient_email: str | None = None) -> str:
+    local = (recipient_email or "").strip().lower().split("@")[0].split("+")[0] if recipient_email and "@" in recipient_email else ""
+    if local in ("careers", "hiring", "jobs", "talent") and company_name.strip():
+        return f"Hi {company_name.strip()} team,"
+    first = (recipient_name or "").strip().split()[0] if (recipient_name or "").strip() else ""
+    if first:
+        return f"Hi {first},"
+    if company_name.strip():
+        return f"Hi {company_name.strip()} team,"
+    return "Hi there,"
+
+
+def swap_email_salutation(body: str, *, recipient_name: str = "", company_name: str = "", recipient_email: str | None = None) -> str:
+    """Swaps the opening salutation line cleanly when switching a draft to another contact at the same company."""
+    new_sal = format_salutation_for_contact(
+        recipient_name=recipient_name,
+        company_name=company_name,
+        recipient_email=recipient_email,
+    )
+    text = sanitize_scheduling_phrases(_clean_text(body))
+    if not text:
+        return new_sal
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", text) if b.strip()]
+    if blocks and SALUTATION_RE.match(blocks[0].splitlines()[0].strip()):
+        first_lines = blocks[0].splitlines()
+        first_lines[0] = new_sal
+        blocks[0] = "\n".join(first_lines)
+        return "\n\n".join(blocks)
+    return normalize_email_layout(f"{new_sal}\n\n{text}", recipient_name=recipient_name)
+
+
 def normalize_email_layout(body: str, *, recipient_name: str = "", candidate_name: str = "") -> str:
     """
     Deterministically ensures clean business email formatting:

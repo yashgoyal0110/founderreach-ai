@@ -16,6 +16,11 @@ export function sortDraftsForQueue(drafts: EmailDraftItem[]): EmailDraftItem[] {
     const pa = STATUS_PRIORITY[a.status] ?? 5;
     const pb = STATUS_PRIORITY[b.status] ?? 5;
     if (pa !== pb) return pa - pb;
+    if (a.status === "AWAITING_APPROVAL" || a.status === "MANUAL_REVIEW") {
+      const ca = typeof a.conversion_score === "number" ? a.conversion_score : -1;
+      const cb = typeof b.conversion_score === "number" ? b.conversion_score : -1;
+      if (ca !== cb) return cb - ca;
+    }
     const ta = Date.parse(a.created_at || "") || 0;
     const tb = Date.parse(b.created_at || "") || 0;
     return tb - ta;

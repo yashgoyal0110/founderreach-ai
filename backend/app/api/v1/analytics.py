@@ -25,7 +25,7 @@ def analytics_overview(ctx: AuthContext = Depends(get_auth_context), db: Session
     emails_approved = int(db.execute(select(func.count(EmailDraft.id)).where(EmailDraft.workspace_id == ws, EmailDraft.status.in_(["APPROVED", "SENT"]))).scalar() or 0)
     emails_sent = int(db.execute(select(func.count(SentEmail.id)).where(SentEmail.workspace_id == ws, SentEmail.delivery_status == "sent")).scalar() or 0)
     delivery_failures = int(db.execute(select(func.count(SentEmail.id)).where(SentEmail.workspace_id == ws, SentEmail.delivery_status.in_(["failed", "bounced"]))).scalar() or 0)
-    replies_received = int(db.execute(select(func.count(EmailReply.id)).where(EmailReply.workspace_id == ws)).scalar() or 0)
+    replies_received = int(db.execute(select(func.count(EmailReply.id)).where(EmailReply.workspace_id == ws, EmailReply.sentiment != "auto_reply")).scalar() or 0)
     positive_replies = int(db.execute(select(func.count(EmailReply.id)).where(EmailReply.workspace_id == ws, EmailReply.sentiment == "positive")).scalar() or 0)
 
     fu_scheduled = int(db.execute(select(func.count(Followup.id)).where(Followup.workspace_id == ws, Followup.status == "scheduled")).scalar() or 0)
@@ -36,7 +36,7 @@ def analytics_overview(ctx: AuthContext = Depends(get_auth_context), db: Session
     comparisons = []
     for c in campaigns:
         c_sent = int(db.execute(select(func.count(SentEmail.id)).where(SentEmail.workspace_id == ws, SentEmail.campaign_id == c.id, SentEmail.delivery_status == "sent")).scalar() or 0)
-        c_rep = int(db.execute(select(func.count(EmailReply.id)).where(EmailReply.workspace_id == ws, EmailReply.campaign_id == c.id)).scalar() or 0)
+        c_rep = int(db.execute(select(func.count(EmailReply.id)).where(EmailReply.workspace_id == ws, EmailReply.campaign_id == c.id, EmailReply.sentiment != "auto_reply")).scalar() or 0)
         c_pos = int(db.execute(select(func.count(EmailReply.id)).where(EmailReply.workspace_id == ws, EmailReply.campaign_id == c.id, EmailReply.sentiment == "positive")).scalar() or 0)
         c_comp = int(db.execute(select(func.count(Company.id)).where(Company.workspace_id == ws, Company.campaign_id == c.id, Company.deleted_at.is_(None))).scalar() or 0)
         comparisons.append({

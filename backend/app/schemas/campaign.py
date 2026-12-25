@@ -10,7 +10,12 @@ class CampaignConfigSchema(BaseModel):
     technologies: list[str] = Field(default_factory=list)
     geographies: list[str] = Field(default_factory=list)
     company_stages: list[str] = Field(default_factory=list)
-    target_contacts: list[str] = Field(default_factory=lambda: ["Founder", "CEO", "CTO"])
+    target_contacts: list[str] = Field(
+        default_factory=lambda: [
+            "CTO", "VP Engineering", "Head of Engineering", "Head of AI",
+            "Engineering Manager", "Founding Engineer", "Founder",
+        ]
+    )
     employment_types: list[str] = Field(default_factory=list)
     remote_preference: str = "any"
     experience_level: str = ""

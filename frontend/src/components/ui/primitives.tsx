@@ -113,9 +113,9 @@ export function StatusBadge({ status }: { status: string }) {
   const tone =
     ["SENT", "APPROVED", "CONNECTED", "PARSED", "VERIFIED", "POSITIVE", "COMPLETED"].includes(s)
       ? "green"
-      : ["FAILED", "REJECTED", "EXPIRED", "REVOKED", "SUPPRESSED", "OPT_OUT", "CANCELLED"].includes(s)
+      : ["FAILED", "BOUNCED", "HARD_BOUNCE", "REJECTED", "EXPIRED", "REVOKED", "SUPPRESSED", "OPT_OUT", "NEGATIVE", "CANCELLED", "CANCELLED_BOUNCE"].includes(s)
       ? "red"
-      : ["AWAITING_APPROVAL", "MANUAL_REVIEW", "PAUSED", "UNVERIFIED", "PARTIAL_CONFIG_REQUIRED"].includes(s)
+      : ["AWAITING_APPROVAL", "MANUAL_REVIEW", "PAUSED", "UNVERIFIED", "AUTO_REPLY", "ROLE_INBOX", "PARTIAL_CONFIG_REQUIRED"].includes(s)
       ? "amber"
       : ["DISCOVERY", "RESEARCH", "CONTACT_IDENTIFICATION", "MATCHING", "EMAIL_GENERATION", "QUALITY_CHECK", "SENDING", "RUNNING"].includes(s)
       ? "blue"

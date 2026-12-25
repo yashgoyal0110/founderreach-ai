@@ -14,6 +14,7 @@ from app.models.resume import CandidateProfileVersion
 from app.services.agents.discovery_agent import discover_companies
 from app.services.agents.research_agent import research_company
 from app.services.campaign_stages import (
+    MIN_DRAFT_FIT_SCORE,
     append_job_log,
     is_campaign_stopped,
     process_company_contacts,
@@ -175,15 +176,23 @@ def execute_campaign_pipeline(db: Session, campaign_id: str, job_id: str | None 
 
                 if is_campaign_stopped(db, campaign, job):
                     return {"status": campaign.status}
+                campaign.status = "MATCHING"
+                fit_score = process_company_match(db, campaign, comp, profile, cfg)
+                if fit_score < MIN_DRAFT_FIT_SCORE:
+                    append_job_log(
+                        db, job, "MATCHING",
+                        f"[{idx}/{total_companies}] Skipped contacts & draft for {comp.name} (fit {fit_score:.0f}/100 below {MIN_DRAFT_FIT_SCORE:.0f} threshold)",
+                    )
+                    campaign.progress_percent = min(98, 15 + int((idx / total_companies) * 83))
+                    db.commit()
+                    continue
+
+                if is_campaign_stopped(db, campaign, job):
+                    return {"status": campaign.status}
                 campaign.status = "CONTACT_IDENTIFICATION"
                 append_job_log(db, job, "CONTACT_IDENTIFICATION", f"[{idx}/{total_companies}] Finding contacts for {comp.name}")
                 db.commit()
                 contact_count = process_company_contacts(db, campaign, comp, cfg)
-
-                if is_campaign_stopped(db, campaign, job):
-                    return {"status": campaign.status}
-                campaign.status = "MATCHING"
-                process_company_match(db, campaign, comp, profile, cfg)
 
                 if contact_count > 0:
                     if is_campaign_stopped(db, campaign, job):

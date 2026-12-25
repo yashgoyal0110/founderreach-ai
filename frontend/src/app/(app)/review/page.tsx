@@ -224,8 +224,28 @@ export default function EmailReviewPage() {
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-muted-foreground truncate">
-                        <span className="text-foreground/80">{d.contact_name}</span> · {d.subject}
+                        <span className="text-foreground/80">{d.contact_name}</span>
+                        {d.contact_role ? <span className="text-muted-foreground/80"> ({d.contact_role})</span> : null} · {d.subject}
                       </p>
+                      {(typeof d.fit_score === "number" || d.has_active_hiring || d.is_role_inbox) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
+                          {typeof d.fit_score === "number" && (
+                            <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary tabular-nums">
+                              {Math.round(d.fit_score)}% fit
+                            </span>
+                          )}
+                          {d.has_active_hiring && (
+                            <span className="rounded bg-emerald-700/10 px-1.5 py-0.5 font-medium text-emerald-800 dark:text-emerald-300">
+                              Hiring
+                            </span>
+                          )}
+                          {d.is_role_inbox && (
+                            <span className="rounded bg-amber-500/12 px-1.5 py-0.5 font-medium text-amber-800 dark:text-amber-300">
+                              Role inbox
+                            </span>
+                          )}
+                        </div>
+                      )}
                       {(d.previously_sent_to_company || d.previously_sent_to_person) && (
                         <div className="mt-1.5 flex flex-wrap gap-1">
                           {d.previously_sent_to_company && (
@@ -283,6 +303,11 @@ export default function EmailReviewPage() {
                 const res = await apiRequest<{ email: string | null; email_verification_status: string; detail: string }>(`/leads/contacts/${selected.contact_id}/enrich-email`, { method: "POST" });
                 if (!res.email) throw new ApiError(404, "No public email or MX-valid address found for this contact.");
               }, "Contact email lookup completed.")}
+              onSwitchContact={(contactId) => runAction(
+                () => apiRequest(`/drafts/${selected.id}/contact`, { method: "PATCH", body: JSON.stringify({ contact_id: contactId, regenerate: false }) }),
+                "Switched recipient and updated greeting.",
+                { toastTitle: "Recipient Switched" },
+              )}
             />
           )}
         </div>

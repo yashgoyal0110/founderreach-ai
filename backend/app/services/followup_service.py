@@ -7,14 +7,17 @@ from sqlalchemy.orm import Session
 from app.core.security import sha256_hex
 from app.models.auth import User
 from app.models.campaign import Campaign
-from app.models.contact import Contact
+from app.models.contact import CandidateMatch, Contact
 from app.models.delivery import EmailReply, Followup, SentEmail
 from app.models.email_integration import EmailIntegration
 from app.models.job import BackgroundJob
-from app.services.agents.email_formatter import append_resume_tracking_param
+from app.models.research import Company
+from app.services.agents.email_formatter import append_resume_tracking_param, format_salutation_for_contact
 from app.services.audit_service import record_audit_log
+from app.services.email_enrichment import check_domain_has_mx
 from app.services.email_providers.base import EmailProviderError
 from app.services.email_providers.factory import get_email_provider_client
+from app.services.reply_service import is_ooo_reply, sync_replies_for_integration
 from app.services.sending_service import SendingGuardError, _resolve_integration, count_sent_today, is_email_suppressed
 
 MAX_MANUAL_FOLLOWUPS = 2
@@ -36,7 +39,8 @@ def process_due_followups_batch(db: Session) -> dict[str, int]:
             skipped += 1
             continue
 
-        if db.execute(select(EmailReply.id).where(EmailReply.sent_email_id == orig.id)).scalar_one_or_none():
+        replies_for_orig = db.execute(select(EmailReply).where(EmailReply.sent_email_id == orig.id)).scalars().all()
+        if any(not (r.sentiment == "auto_reply" and is_ooo_reply(r.body_snippet, r.subject)) for r in replies_for_orig):
             fu.status = "cancelled_reply"
             fu.cancel_reason = "Reply received"
             skipped += 1
@@ -112,6 +116,26 @@ def process_due_followups_batch(db: Session) -> dict[str, int]:
     return {"sent": sent_count, "skipped": skipped}
 
 
+def _pick_secondary_proof_point(db: Session, orig: SentEmail, contact: Contact | None) -> str:
+    if not contact or not contact.company_id:
+        return ""
+    match = db.execute(
+        select(CandidateMatch).where(
+            CandidateMatch.campaign_id == orig.campaign_id,
+            CandidateMatch.company_id == contact.company_id,
+        )
+    ).scalar_one_or_none()
+    if not match:
+        return ""
+    orig_low = (orig.body or "").lower()
+    candidates = [*(match.relevant_projects or []), *(match.experience_evidence or [])]
+    for item in candidates:
+        cleaned = (item or "").strip().rstrip(".")
+        if 15 <= len(cleaned) <= 140 and cleaned.lower()[:28] not in orig_low:
+            return cleaned
+    return ""
+
+
 def build_manual_followup_content(
     db: Session, *, orig: SentEmail, campaign: Campaign | None, actor_user: User, next_step: int, custom_body: str | None = None,
 ) -> tuple[str, str]:
@@ -119,12 +143,24 @@ def build_manual_followup_content(
     if custom_body and custom_body.strip():
         return subject[:300], custom_body.strip()
     contact = db.get(Contact, orig.contact_id) if orig.contact_id else None
-    first_name = contact.full_name.strip().split()[0] if contact and contact.full_name.strip() else "there"
+    comp = db.get(Company, contact.company_id) if contact and contact.company_id else None
+    salutation = format_salutation_for_contact(
+        recipient_name=contact.full_name if contact else "",
+        company_name=comp.name if comp else "",
+        recipient_email=orig.recipient_email,
+    )
     if next_step <= 1:
-        middle = (
-            "Following up briefly on my note below in case it got buried. "
-            "Happy to share code samples or hop on a quick 10-minute chat this week or as per your availability if there is a fit on the engineering side."
-        )
+        proof = _pick_secondary_proof_point(db, orig, contact)
+        if proof:
+            middle = (
+                f"Following up briefly on my note below — also wanted to share one relevant build from my recent work: {proof}. "
+                "Happy to share code samples or hop on a quick 10-minute chat this week or as per your availability if useful."
+            )
+        else:
+            middle = (
+                "Following up briefly on my note below in case it got buried. "
+                "Happy to share code samples or hop on a quick 10-minute chat this week or as per your availability if there is a fit on the engineering side."
+            )
     else:
         middle = (
             "Bumping this one last time in case timing works better now. "
@@ -133,7 +169,7 @@ def build_manual_followup_content(
     sign_lines = ["Best,", actor_user.full_name.strip() or "Thanks"]
     if campaign and campaign.include_resume_link and campaign.resume_link_url:
         sign_lines.append(f"Resume: {append_resume_tracking_param(campaign.resume_link_url, extra_params=campaign.resume_link_params)}")
-    return subject[:300], f"Hi {first_name},\n\n{middle}\n\n" + "\n".join(sign_lines)
+    return subject[:300], f"{salutation}\n\n{middle}\n\n" + "\n".join(sign_lines)
 
 
 def send_manual_followup_for_sent_email(
@@ -153,10 +189,16 @@ def send_manual_followup_for_sent_email(
     )
     if is_email_suppressed(db, workspace_id, rec_low):
         raise SendingGuardError(f"Recipient {rec_low} is on the suppression list.")
-    replied = db.execute(
-        select(EmailReply.id).where(EmailReply.workspace_id == workspace_id, (EmailReply.sent_email_id == orig.id) | (func.lower(EmailReply.sender_email) == rec_low)).limit(1)
-    ).first()
-    if replied:
+    rec_dom = rec_low.split("@")[-1] if "@" in rec_low else ""
+    if not rec_dom or not check_domain_has_mx(rec_dom):
+        raise SendingGuardError(f"Domain '{rec_dom}' has no valid mail server (MX record); follow-up blocked.")
+    replies = db.execute(
+        select(EmailReply).where(
+            EmailReply.workspace_id == workspace_id,
+            (EmailReply.sent_email_id == orig.id) | (func.lower(EmailReply.sender_email) == rec_low),
+        )
+    ).scalars().all()
+    if any(not (r.sentiment == "auto_reply" and is_ooo_reply(r.body_snippet, r.subject)) for r in replies):
         raise SendingGuardError(f"{rec_low} has already replied; follow-up skipped.")
 
     existing_fu = int(db.execute(
@@ -227,8 +269,24 @@ def execute_manual_bulk_followup_job(
     now = datetime.now(timezone.utc)
     if job:
         job.status, job.started_at, job.attempts = "running", now, job.attempts + 1
-        job.progress_message = f"Starting follow-ups for {len(sent_email_ids)} email(s)..."
+        job.progress_message = f"Syncing inbox bounces/replies before sending {len(sent_email_ids)} follow-up(s)..."
         db.commit()
+
+    # Best-effort sync of bounces & replies before executing bulk follow-ups so newly bounced/replied leads are skipped
+    for integ in db.execute(
+        select(EmailIntegration).where(
+            EmailIntegration.workspace_id == workspace_id,
+            EmailIntegration.status == "connected",
+            EmailIntegration.deleted_at.is_(None),
+        )
+    ).scalars().all():
+        try:
+            sync_replies_for_integration(db, integ)
+            db.commit()
+        except Exception:
+            db.rollback()
+            job = db.get(BackgroundJob, job_id) if job_id else None
+            user = db.get(User, user_id) or user
 
     sent_cnt, skip_cnt, total = 0, 0, len(sent_email_ids)
     logs = list(job.logs or []) if job else []

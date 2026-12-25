@@ -13,8 +13,11 @@ from app.models.job import BackgroundJob
 from app.models.research import Company, CompanyResearch
 from app.services.agents.contact_agent import identify_decision_makers
 from app.services.agents.matching_agent import evaluate_candidate_match
+from app.services.contact_ranking import is_role_inbox, rank_contacts_for_outreach
 from app.services.draft_pipeline import generate_and_audit_draft_for_contact
 from app.services.sending_service import SendingGuardError, send_approved_draft
+
+MIN_DRAFT_FIT_SCORE = 45.0
 
 
 def append_job_log(db: Session, job: BackgroundJob | None, stage: str, message: str) -> None:
@@ -88,9 +91,12 @@ def process_company_contacts(
 
 def process_company_match(
     db: Session, campaign: Campaign, comp: Company, candidate_profile: dict, config_dict: dict,
-) -> None:
-    if db.execute(select(CandidateMatch.id).where(CandidateMatch.campaign_id == campaign.id, CandidateMatch.company_id == comp.id)).first():
-        return
+) -> float:
+    existing = db.execute(
+        select(CandidateMatch).where(CandidateMatch.campaign_id == campaign.id, CandidateMatch.company_id == comp.id)
+    ).scalar_one_or_none()
+    if existing is not None:
+        return float(existing.fit_score)
     cr = db.execute(select(CompanyResearch).where(CompanyResearch.company_id == comp.id)).scalar_one_or_none()
     rd = {"summary": cr.summary, "products": cr.products, "technical_direction": cr.technical_direction, "hiring_signals": cr.hiring_signals, "engineering_challenges": cr.engineering_challenges} if cr else {"summary": comp.description}
     m = evaluate_candidate_match(
@@ -108,6 +114,7 @@ def process_company_match(
         db.commit()
     except IntegrityError:
         db.rollback()
+    return float(m.fit_score)
 
 
 def process_company_draft(
@@ -126,9 +133,8 @@ def process_company_draft(
     contacts = db.execute(select(Contact).where(Contact.company_id == comp.id, Contact.deleted_at.is_(None))).scalars().all()
     if not contacts:
         return False
-    email_rank = {"verified": 0, "unverified": 1, "unknown": 2, "missing": 3}
-    contacts.sort(key=lambda c: (email_rank.get(c.email_verification_status, 3), 0 if c.email else 1))
-    primary = contacts[0]
+    ranked = rank_contacts_for_outreach(list(contacts))
+    primary = ranked[0]
     try:
         draft = generate_and_audit_draft_for_contact(
             db, campaign=campaign, company=comp, contact=primary,
@@ -139,7 +145,13 @@ def process_company_draft(
         db.rollback()
         return False
 
-    if campaign.auto_send_authorized and draft.audit_passed and primary.email and primary.email_verification_status == "verified":
+    if (
+        campaign.auto_send_authorized
+        and draft.audit_passed
+        and primary.email
+        and primary.email_verification_status == "verified"
+        and not is_role_inbox(primary.email)
+    ):
         actor = db.get(User, campaign.user_id)
         if actor:
             try:
@@ -245,9 +257,7 @@ def run_draft_and_audit_stages(
         contacts = db.execute(select(Contact).where(Contact.company_id == comp.id, Contact.deleted_at.is_(None))).scalars().all()
         if not contacts:
             continue
-        email_rank = {"verified": 0, "unverified": 1, "unknown": 2, "missing": 3}
-        contacts.sort(key=lambda c: (email_rank.get(c.email_verification_status, 3), 0 if c.email else 1))
-        primary = contacts[0]
+        primary = rank_contacts_for_outreach(list(contacts))[0]
         if db.execute(select(EmailDraft.id).where(EmailDraft.campaign_id == campaign.id, EmailDraft.contact_id == primary.id, EmailDraft.deleted_at.is_(None))).first():
             continue
         campaign.status = "QUALITY_CHECK"
@@ -259,7 +269,13 @@ def run_draft_and_audit_stages(
         drafts_created += 1
         db.commit()
 
-        if campaign.auto_send_authorized and draft.audit_passed and primary.email and primary.email_verification_status == "verified":
+        if (
+            campaign.auto_send_authorized
+            and draft.audit_passed
+            and primary.email
+            and primary.email_verification_status == "verified"
+            and not is_role_inbox(primary.email)
+        ):
             actor = db.get(User, campaign.user_id)
             if actor:
                 try:

@@ -16,7 +16,7 @@ from app.models.research import Company
 from app.schemas.ai import BulkFollowupJobRequest, FollowupUpdateRequest, ManualFollowupRequest, ReplyRecordRequest, SuppressionCreateRequest
 from app.services.email_providers.base import EmailProviderError
 from app.services.followup_service import MAX_MANUAL_FOLLOWUPS, send_manual_followup_for_sent_email
-from app.services.reply_service import record_reply_and_suppress_followups, sync_replies_for_integration
+from app.services.reply_service import is_ooo_reply, record_reply_and_suppress_followups, sync_replies_for_integration
 from app.services.sending_service import SendingGuardError
 from app.workers.tasks import run_manual_bulk_followups_task
 
@@ -24,8 +24,10 @@ router = APIRouter(prefix="/outreach", tags=["outreach"])
 
 
 def _compute_workspace_sent_meta(db: Session, ws_id: str, rows: list[SentEmail]) -> dict[str, dict]:
-    replied_sent_ids = set(db.execute(select(EmailReply.sent_email_id).where(EmailReply.workspace_id == ws_id)).scalars().all())
-    replied_senders = {(e or "").strip().lower() for e in db.execute(select(EmailReply.sender_email).where(EmailReply.workspace_id == ws_id)).scalars().all() if e}
+    reply_rows = db.execute(select(EmailReply).where(EmailReply.workspace_id == ws_id)).scalars().all()
+    blocking_replies = [r for r in reply_rows if not (r.sentiment == "auto_reply" and is_ooo_reply(r.body_snippet, r.subject))]
+    replied_sent_ids = {r.sent_email_id for r in blocking_replies}
+    replied_senders = {(r.sender_email or "").strip().lower() for r in blocking_replies if r.sender_email}
     suppressed = {(e or "").strip().lower() for e in db.execute(select(SuppressionEntry.email).where(SuppressionEntry.workspace_id == ws_id)).scalars().all() if e}
     cids = {r.contact_id for r in rows if r.contact_id}
     c_map = {
@@ -55,7 +57,13 @@ def _compute_workspace_sent_meta(db: Session, ws_id: str, rows: list[SentEmail])
         f_cnt = fu_counts.get(k, 0)
         cname, comp_name = c_map.get(r.contact_id or "", ("", ""))
         can_fu = r.sequence_step == 0 and r.delivery_status == "sent" and not has_reply and not is_sup and f_cnt < MAX_MANUAL_FOLLOWUPS
-        reason = "Replied" if has_reply else ("Suppressed" if is_sup else (f"Max {MAX_MANUAL_FOLLOWUPS} follow-ups sent" if f_cnt >= MAX_MANUAL_FOLLOWUPS else None))
+        reason = (
+            "Bounced" if r.delivery_status == "bounced"
+            else "Replied" if has_reply
+            else "Suppressed" if is_sup
+            else f"Max {MAX_MANUAL_FOLLOWUPS} follow-ups sent" if f_cnt >= MAX_MANUAL_FOLLOWUPS
+            else None
+        )
         meta[r.id] = {
             "contact_name": cname, "company_name": comp_name, "has_reply": has_reply, "is_suppressed": is_sup,
             "followup_count": f_cnt, "last_activity_at": latest_ts.get(k, r.sent_at),
