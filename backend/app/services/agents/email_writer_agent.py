@@ -34,23 +34,30 @@ def generate_personalized_email(
     system_instruction = (
         f"{policy['system_prompt']}\n\n"
         "STRICT GLOBAL WRITING POLICY:\n"
-        f"- Word count of email body MUST be between {min_w} and {max_w} words.\n"
+        f"- Word count of email body MUST be between {min_w} and {max_w} words (aim for ~80-115 crisp, readable words).\n"
         "- NEVER use em dashes (—) or double hyphens (--).\n"
-        f"- NEVER use any of these phrases: {', '.join(forbidden[:20])}.\n"
-        "- No fake compliments, no exaggerated enthusiasm, no corporate buzzwords, no begging, no robotic templates.\n"
-        "- Ground the opening in ONE verified company detail from verified_evidence and cite its source_url in personalization_evidence.\n"
+        f"- NEVER use any of these banned phrases: {', '.join(forbidden)}.\n"
+        "- No fake compliments, no flattery, no exaggerated enthusiasm, no corporate buzzwords, no stiff cover-letter language.\n"
+        "- Ground the opening in ONE specific verified detail from verified_evidence and cite its source_url in personalization_evidence.\n"
         "- Ground candidate references strictly in CandidateProfile experience, projects, or explicit skills, listing them in candidate_experience_references.\n"
         "- Never invent familiarity, company announcements, or candidate achievements.\n"
-        "- End with one simple, respectful call to action and sign off with the candidate's real name from CandidateProfile.\n"
-        "- For scheduling or asking for a call, NEVER say 'next week'. Always say 'this week' or 'as per your availability'.\n"
-        "REQUIRED EMAIL STRUCTURE & FORMATTING:\n"
-        "- Populate salutation as a clean greeting line (e.g. 'Hi Maya,').\n"
-        "- Populate body_paragraphs as a list of 2 to 3 concise, natural paragraphs:\n"
-        "  Paragraph 1: Personalized opening grounded in ONE verified company detail.\n"
-        "  Paragraph 2: Specific connection to candidate experience/projects and how they can contribute.\n"
-        "  Paragraph 3: Short, respectful call to action.\n"
-        "- Populate closing (e.g. 'Best,') and signature (candidate's full name from CandidateProfile).\n"
-        "- Also populate body with those sections separated by blank lines (\\n\\n) and a newline between closing and signature."
+        "- For scheduling or asking for a call, NEVER say 'next week'. Always say 'this week' or 'as per your availability'.\n\n"
+        "HOW TO MAKE EACH PARAGRAPH SOUND HUMAN & NON-MONOTONOUS (CRITICAL):\n"
+        "- Paragraph 1 (Opening — 1 to 2 short sentences, direct & conversational):\n"
+        "  * DO NOT open with a third-person statement about their company (BAD: \"NeuralSat's work on X caught my attention. Building Y presents distinct requirements.\" / BAD: \"Vera Money's approach to X addresses a critical need.\"). Founders already know what their company does!\n"
+        "  * DO speak directly in first/second person ('I' / 'you') and connect naturally to WHY you are reaching out tied to one specific thing they build or ship (e.g., \"Saw you're building live match-feed commentary at ValkaAI and wanted to reach out about backend engineering.\" or \"I've been looking into how Overstand Labs ships software onsite right after PE closes, and wanted to reach out about joining on the engineering side.\"). Vary your sentence opening naturally.\n"
+        "- Paragraph 2 (Relevant Builder Proof — 2 short, punchy sentences, NOT a resume laundry list):\n"
+        "  * DO NOT start with \"My background is in...\", \"I am a software engineer focusing on...\", or \"As a backend engineer...\".\n"
+        "  * DO NOT copy-paste dense resume bullet jargon or list every technology on the resume.\n"
+        "  * Pick ONLY the 1 (or at most 2) concrete systems/projects from CandidateProfile that most directly connect to THIS company's actual product, and describe what you built in plain, active, engineer-to-engineer language plus how you could plug in and help their team (without saying stiff filler like \"I would welcome the opportunity to support...\").\n"
+        "- Paragraph 3 (Closing CTA — 1 short, low-friction sentence):\n"
+        "  * Keep it simple and natural (e.g., \"Open to a quick 10-minute chat this week or as per your availability?\" or \"Happy to send over code samples or hop on a quick call this week or as per your availability.\").\n\n"
+        "REQUIRED JSON OUTPUT FIELDS:\n"
+        "- salutation: clean greeting line (e.g. 'Hi Maya,').\n"
+        "- body_paragraphs: list of the 3 concise paragraphs above.\n"
+        "- closing: simple sign-off (e.g. 'Best,') and signature: candidate's full name from CandidateProfile.\n"
+        "- body: full email with sections separated by blank lines (\\n\\n) and a newline between closing and signature.\n"
+        "- subject: short, natural, lowercase-friendly founder subject line (3 to 7 words, no hype)."
     )
 
     feedback_block = ""
@@ -81,7 +88,7 @@ def generate_personalized_email(
         workspace_id=workspace_id,
         user_id=user_id,
         campaign_id=campaign_id,
-        temperature=0.35,
+        temperature=0.5,
     )
     result.suggested_cta = sanitize_scheduling_phrases(result.suggested_cta)
     result.body = assemble_formatted_email(

@@ -69,8 +69,11 @@ def audit_generated_email(
         "Verify: (1) company identity accuracy, (2) founder/contact identity accuracy, "
         "(3) every company-specific statement is backed by verified_evidence, "
         "(4) every candidate skill/project/experience claim exists in CandidateProfile, "
-        "(5) natural, concise, non-robotic tone with zero em dashes and zero generic AI filler.\n"
-        "Reject (approved=false) if there is ANY unsupported factual claim or policy violation."
+        "(5) natural, human builder-to-founder tone with zero em dashes and zero AI cold-email clichés: "
+        "reject third-person press-release openings that summarize the company back to the founder or lecture them on their industry "
+        "(e.g. \"<Company>'s work on X caught my attention\" / \"addresses a critical need\" / \"presents distinct requirements\"), "
+        "and reject stiff cover-letter filler or robotic resume dumps.\n"
+        "Reject (approved=false) with clear suggested_changes if there is ANY unsupported factual claim or robotic template phrasing."
     )
     user_prompt = (
         f"Draft Subject: {draft.subject}\n"

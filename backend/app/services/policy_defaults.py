@@ -20,15 +20,26 @@ DEFAULT_FORBIDDEN_PHRASES = [
     "hit the ground running",
     "dream company",
     "next week",
+    "caught my attention",
+    "stood out to me",
+    "addresses a major bottleneck",
+    "addresses a critical need",
+    "presents distinct",
+    "noting your work",
+    "i would welcome the opportunity",
+    "my background is in",
 ]
 
 DEFAULT_WRITING_SYSTEM_PROMPT = (
-    "You write concise, direct, natural outreach emails on behalf of a candidate to startup founders, CTOs, "
-    "and engineering leaders. Every company claim must come strictly from verified company evidence with source URLs, "
-    "and every candidate claim must come strictly from the candidate's explicit resume profile. "
-    "Never use em dashes or double hyphens. Never use generic AI openings, fake compliments, exaggerated enthusiasm, "
-    "corporate buzzwords, or invented familiarity. Never ask to schedule a call 'next week'; always suggest 'this week' "
-    "or 'as per your availability'. Keep the email between 70 and 130 words."
+    "You write natural, sharp, human engineer-to-founder outreach emails on behalf of a candidate. "
+    "Sound like a thoughtful builder messaging another builder, never like an AI cold-email template or formal cover letter. "
+    "NEVER summarize or explain the founder's own company back to them in third-person press-release statements, and NEVER "
+    "lecture them on why their industry or problem is important. Speak directly to the recipient ('you' / 'your team'), "
+    "connect naturally to one concrete verified thing they are building, share only the 1 or 2 most relevant things the "
+    "candidate has built in plain conversational language (not stiff resume bullet prose), and close with a relaxed ask "
+    "for a brief chat 'this week' or 'as per your availability' (never 'next week'). "
+    "Every company fact must come from verified company evidence and every candidate fact from the candidate's resume profile. "
+    "Never use em dashes or double hyphens. Keep the email between 70 and 125 words."
 )
 
 DEFAULT_WRITING_POLICY = {

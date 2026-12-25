@@ -44,8 +44,8 @@ def test_ai_evaluation_dataset_metrics_and_policy_compliance():
             "Robotics engineering role and ROS2 grasp perception",
             (
                 "Hi Marcus,\n\n"
-                "Your technical overview of deploying vision-guided arms in fulfillment centers with ROS2 and C++ caught "
-                "my attention because it mirrors my recent research. At AutoLab Synthetic I built a 30Hz 6-DoF grasp pose "
+                "Saw your technical overview on deploying vision-guided arms in fulfillment centers with ROS2 and C++, "
+                "and wanted to reach out regarding robotics engineering. At AutoLab Synthetic I built a 30Hz 6-DoF grasp pose "
                 "estimator in C++ and CUDA on Jetson Orin, and my BinPickSim project reached 91 percent grasp success in clutter.\n\n"
                 "I am looking for a robotics software engineering role and could contribute directly to perception latency "
                 "and manipulation planning.\n\n"
