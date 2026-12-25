@@ -194,10 +194,20 @@ def send_manual_followup_for_sent_email(
         provider_thread_id=res.provider_thread_id or orig.provider_thread_id, delivery_status="sent", sent_at=now,
     )
     db.add(sent)
-    db.add(Followup(
-        workspace_id=workspace_id, user_id=actor_user.id, campaign_id=orig.campaign_id, sent_email_id=orig.id,
-        step_number=next_step, subject=subject, body=body, scheduled_for=now, sent_at=now, status="sent",
-    ))
+    fu_row = db.execute(
+        select(Followup).where(Followup.sent_email_id == orig.id, Followup.step_number == next_step)
+    ).scalar_one_or_none()
+    if fu_row is None:
+        fu_row = Followup(
+            workspace_id=workspace_id, user_id=actor_user.id, campaign_id=orig.campaign_id,
+            sent_email_id=orig.id, step_number=next_step, subject=subject, body=body, scheduled_for=now,
+        )
+        db.add(fu_row)
+    fu_row.subject = subject
+    fu_row.body = body
+    fu_row.sent_at = now
+    fu_row.status = "sent"
+    fu_row.cancel_reason = None
     record_audit_log(db, action="email.manual_followup_sent", resource_type="sent_email", resource_id=sent.id, workspace_id=workspace_id, actor_user_id=actor_user.id, details={"recipient": orig.recipient_email, "step_number": next_step})
     db.flush()
     return sent
