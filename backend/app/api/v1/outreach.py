@@ -140,10 +140,10 @@ def start_bulk_followup_job(
     db.commit()
     try:
         task = run_manual_bulk_followups_task.delay(ctx.workspace.id, ctx.user.id, job.id, eligible_ids)
-        job.celery_task_id = task.id
+        job.celery_task_id = str(task.id)
         db.commit()
     except Exception:
-        pass
+        db.rollback()
     return {"status": "started", "job_id": job.id, "queued_count": len(eligible_ids)}
 
 
