@@ -43,7 +43,7 @@ def list_leads(
             continue
         contacts = rank_contacts_for_outreach(list(
             db.execute(select(Contact).where(Contact.company_id == comp.id, Contact.workspace_id == ctx.workspace.id, Contact.deleted_at.is_(None))).scalars().all()
-        ))
+        ), comp.website)
         evidence = db.execute(select(CompanyEvidence).where(CompanyEvidence.company_id == comp.id, CompanyEvidence.workspace_id == ctx.workspace.id)).scalars().all()
         drafts = db.execute(select(EmailDraft).where(EmailDraft.company_id == comp.id, EmailDraft.workspace_id == ctx.workspace.id, EmailDraft.deleted_at.is_(None))).scalars().all()
         if s_low and s_low not in " ".join([comp.name, comp.industry, comp.description, comp.website, *(c.full_name for c in contacts)]).lower():

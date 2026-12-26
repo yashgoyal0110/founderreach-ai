@@ -47,7 +47,8 @@ def _build_drafts_bulk_context(db: Session, ws_id: str, drafts: list[EmailDraft]
         contacts_by_id[ct.id] = ct
         contacts_by_co.setdefault(ct.company_id, []).append(ct)
     for cid, clist in contacts_by_co.items():
-        contacts_by_co[cid] = rank_contacts_for_outreach(clist)
+        comp_obj = companies.get(cid)
+        contacts_by_co[cid] = rank_contacts_for_outreach(clist, comp_obj.website if comp_obj else "")
 
     matches = {
         (m.campaign_id, m.company_id): m

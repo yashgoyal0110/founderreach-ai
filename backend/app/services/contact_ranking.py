@@ -1,15 +1,44 @@
 from __future__ import annotations
 
+import re
 from typing import Any
+
+from app.services.web_research import normalize_domain
 
 IGNORED_GENERIC_PREFIXES = (
     "noreply", "no-reply", "donotreply", "do-not-reply", "support", "help", "helpdesk",
     "privacy", "legal", "abuse", "security", "dmca", "billing", "sales", "marketing",
     "press", "media", "pr", "info", "hello", "hi", "contact", "team", "admin", "office",
-    "enquiries", "inquiries", "customerservice", "feedback",
+    "enquiries", "inquiries", "customerservice", "feedback", "demo",
 )
 PREFERRED_ROLE_INBOXES = ("founders", "founder", "careers", "hiring", "jobs", "talent")
 HIRING_TEAM_INBOXES = ("careers", "hiring", "jobs", "talent")
+CONSUMER_FREE_DOMAINS = {
+    "gmail.com", "googlemail.com", "yahoo.com", "hotmail.com", "outlook.com",
+    "icloud.com", "me.com", "proton.me", "protonmail.com", "mail.ru", "aol.com",
+}
+TWO_LABEL_SUFFIXES = {
+    "co.uk", "org.uk", "ac.uk", "co.in", "ernet.in", "ac.in", "edu.in",
+    "com.au", "edu.au", "co.jp", "ac.jp", "com.sg", "edu.sg", "co.nz", "com.br", "co.il",
+}
+
+
+def _reg_domain(url_or_domain: str) -> str:
+    host = normalize_domain(url_or_domain)
+    if not host or "." not in host:
+        return host
+    if host.endswith((".example.com", ".example.org", ".example.net")):
+        parts = host.split(".")
+        return ".".join(parts[-3:]) if len(parts) >= 3 else host
+    parts = host.split(".")
+    if len(parts) >= 3 and ".".join(parts[-2:]) in TWO_LABEL_SUFFIXES:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
+def _is_academic_domain(domain: str) -> bool:
+    d = normalize_domain(domain)
+    return bool(d.endswith(".edu") or ".edu." in d or d.endswith((".ac.uk", ".ac.in", ".ac.jp", ".ethz.ch", ".gov")))
 
 
 def is_role_inbox(email: str | None) -> bool:
@@ -66,26 +95,66 @@ def score_role_for_engineering_outreach(role_title: str | None) -> int:
     return 3
 
 
-def contact_outreach_sort_key(contact: Any) -> tuple[int, int, int, int]:
+def _email_domain_tier(email: str, company_website: str = "") -> int:
+    """0 = aligned company domain, 1 = personal free/other domain, 2 = stale academic/institutional domain."""
+    if not email or "@" not in email:
+        return 3
+    edom = normalize_domain(email.split("@")[-1])
+    if _is_academic_domain(edom):
+        comp_dom = normalize_domain(company_website)
+        if not comp_dom or not _is_academic_domain(comp_dom):
+            return 2
+    if company_website:
+        creg = _reg_domain(company_website)
+        if creg and _reg_domain(edom) == creg:
+            return 0
+        return 1
+    return 1 if edom in CONSUMER_FREE_DOMAINS else 0
+
+
+def _name_matches_local_part(full_name: str | None, email: str) -> int:
+    """0 if email local-part plausibly matches this contact's name or is a role alias; 1 if it looks like another person's first name."""
+    if not email or "@" not in email or is_role_inbox(email):
+        return 0
+    parts = [re.sub(r"[^a-z]", "", p.lower()) for p in (full_name or "").split() if len(p) >= 2]
+    if not parts:
+        return 0
+    local = re.sub(r"[^a-z]", "", email.split("@")[0].lower())
+    if any(p[:3] in local for p in parts):
+        return 0
+    return 1
+
+
+def contact_outreach_sort_key(contact: Any, company_website: str = "") -> tuple[int, int, int, int, int, int]:
     email = (getattr(contact, "email", None) or "").strip().lower()
     status = (getattr(contact, "email_verification_status", None) or "missing").strip().lower()
     role = getattr(contact, "role_title", None) or ""
+    name = getattr(contact, "full_name", None) or ""
     non_op = 1 if is_non_operational_role(role) else 0
+    dom_tier = _email_domain_tier(email, company_website) if email else 3
     if not email or status == "missing":
         email_tier = 4
-    elif status == "verified" and not is_role_inbox(email):
+    elif status == "verified" and not is_role_inbox(email) and dom_tier == 0:
         email_tier = 0
-    elif status == "verified" and is_role_inbox(email):
-        email_tier = 1
-    elif status == "unverified" and not is_role_inbox(email):
+    elif status == "verified" and (dom_tier == 0 or not is_role_inbox(email)):
+        # Company-domain founders@/careers@ (dom_tier=0) beats off-domain/academic emails (dom_tier>=1)
+        email_tier = 1 if dom_tier == 0 else 2
+    elif status == "unverified" and not is_role_inbox(email) and dom_tier == 0:
         email_tier = 2
     else:
         email_tier = 3
-    return (non_op, email_tier, score_role_for_engineering_outreach(role), 0 if email else 1)
+    return (
+        non_op,
+        email_tier,
+        dom_tier,
+        _name_matches_local_part(name, email),
+        score_role_for_engineering_outreach(role),
+        0 if email else 1,
+    )
 
 
-def rank_contacts_for_outreach(contacts: list[Any]) -> list[Any]:
-    return sorted(contacts, key=contact_outreach_sort_key)
+def rank_contacts_for_outreach(contacts: list[Any], company_website: str = "") -> list[Any]:
+    return sorted(contacts, key=lambda c: contact_outreach_sort_key(c, company_website))
 
 
 def compute_draft_conversion_score(

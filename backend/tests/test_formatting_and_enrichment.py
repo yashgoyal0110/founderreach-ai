@@ -99,8 +99,13 @@ def test_email_enrichment_prefers_verified_site_email_and_marks_mx_pattern_unver
     c_role = SimpleNamespace(full_name="CEO Person", role_title="Co-Founder & CEO", email="founders@co.example.com", email_verification_status="verified")
     c_ceo = SimpleNamespace(full_name="CEO Personal", role_title="Co-Founder & CEO", email="ceo@co.example.com", email_verification_status="verified")
     c_cto = SimpleNamespace(full_name="CTO Personal", role_title="Co-Founder & CTO", email="cto@co.example.com", email_verification_status="verified")
-    ranked = rank_contacts_for_outreach([c_board, c_role, c_ceo, c_cto])
+    ranked = rank_contacts_for_outreach([c_board, c_role, c_ceo, c_cto], "https://co.example.com")
     assert [c.full_name for c in ranked] == ["CTO Personal", "CEO Personal", "CEO Person", "Board Person"]
+
+    # Company-domain work email beats legacy academic (.edu) or ex-employer off-domain email even on a CTO
+    c_ceo_work = SimpleNamespace(full_name="Jerry Zhang", role_title="Co-Founder & CEO", email="jerry@uselemma.example.com", email_verification_status="verified")
+    c_cto_edu = SimpleNamespace(full_name="Cole Gawin", role_title="Co-Founder & CTO", email="gawin@usc.edu", email_verification_status="verified")
+    assert [c.full_name for c in rank_contacts_for_outreach([c_cto_edu, c_ceo_work], "https://uselemma.example.com")] == ["Jerry Zhang", "Cole Gawin"]
 
 
 def test_resume_link_included_in_assembled_email_and_campaign_api(client):

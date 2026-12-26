@@ -127,5 +127,5 @@ def identify_decision_makers(
                         )
                     )
 
-    result.contacts = rank_contacts_for_outreach(candidates)
+    result.contacts = rank_contacts_for_outreach(candidates, company_website)
     return result, grounding_sources

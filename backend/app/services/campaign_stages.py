@@ -133,7 +133,7 @@ def process_company_draft(
     contacts = db.execute(select(Contact).where(Contact.company_id == comp.id, Contact.deleted_at.is_(None))).scalars().all()
     if not contacts:
         return False
-    ranked = rank_contacts_for_outreach(list(contacts))
+    ranked = rank_contacts_for_outreach(list(contacts), comp.website)
     primary = ranked[0]
     try:
         draft = generate_and_audit_draft_for_contact(
@@ -257,7 +257,7 @@ def run_draft_and_audit_stages(
         contacts = db.execute(select(Contact).where(Contact.company_id == comp.id, Contact.deleted_at.is_(None))).scalars().all()
         if not contacts:
             continue
-        primary = rank_contacts_for_outreach(list(contacts))[0]
+        primary = rank_contacts_for_outreach(list(contacts), comp.website)[0]
         if db.execute(select(EmailDraft.id).where(EmailDraft.campaign_id == campaign.id, EmailDraft.contact_id == primary.id, EmailDraft.deleted_at.is_(None))).first():
             continue
         campaign.status = "QUALITY_CHECK"
