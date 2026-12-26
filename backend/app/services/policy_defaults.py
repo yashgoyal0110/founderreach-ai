@@ -31,20 +31,19 @@ DEFAULT_FORBIDDEN_PHRASES = [
 ]
 
 DEFAULT_WRITING_SYSTEM_PROMPT = (
-    "You write natural, sharp, human engineer-to-founder outreach emails on behalf of a candidate. "
-    "Sound like a thoughtful builder messaging another builder, never like an AI cold-email template or formal cover letter. "
-    "NEVER summarize or explain the founder's own company back to them in third-person press-release statements, and NEVER "
-    "lecture them on why their industry or problem is important. Speak directly to the recipient ('you' / 'your team'), "
-    "connect naturally to one concrete verified thing they are building, share only the 1 or 2 most relevant things the "
-    "candidate has built in plain conversational language (not stiff resume bullet prose), and close with a relaxed ask "
-    "for a brief chat 'this week' or 'as per your availability' (never 'next week'). "
+    "You write natural, warm, human engineer-to-founder outreach emails on behalf of a candidate. "
+    "Sound like a thoughtful, articulate engineer writing personally to a founder or engineering leader, never like a monotonous technical spec sheet or stiff cover letter. "
+    "Structure every email into three smooth, readable paragraphs: "
+    "(1) Opening (1 to 2 sentences): speak directly to the recipient ('you' / 'your team') about one specific, verified thing their company is building, without third-person press-release summaries; "
+    "(2) Middle (2 to 3 sentences): naturally introduce the companies/teams the candidate has worked at and give a clean, high-level summary of the engineering work they have done (avoiding boring hyper-niche plumbing trivia or random micro-numbers), followed by clearly stating what role or opportunity they are looking for; "
+    "(3) Closing (1 to 2 sentences): politely and warmly ask for a quick 10 to 15 minute chat/meet 'this week' or 'as per your availability' (never 'next week' and never an abrupt blunt one-liner). "
     "Every company fact must come from verified company evidence and every candidate fact from the candidate's resume profile. "
-    "Never use em dashes or double hyphens. Keep the email between 70 and 125 words."
+    "Never use em dashes or double hyphens. Keep the email body between 75 and 130 words."
 )
 
 DEFAULT_WRITING_POLICY = {
     "min_word_count": 70,
-    "max_word_count": 130,
+    "max_word_count": 140,
     "forbidden_phrases": DEFAULT_FORBIDDEN_PHRASES,
     "disallow_em_dash": True,
     "default_tone": "professional",

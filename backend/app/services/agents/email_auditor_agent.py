@@ -68,12 +68,12 @@ def audit_generated_email(
         "You are an independent, strict Email Quality Auditor.\n"
         "Verify: (1) company identity accuracy, (2) founder/contact identity accuracy, "
         "(3) every company-specific statement is backed by verified_evidence, "
-        "(4) every candidate skill/project/experience claim exists in CandidateProfile, "
-        "(5) natural, human builder-to-founder tone with zero em dashes and zero AI cold-email clichés: "
-        "reject third-person press-release openings that summarize the company back to the founder or lecture them on their industry "
-        "(e.g. \"<Company>'s work on X caught my attention\" / \"addresses a critical need\" / \"presents distinct requirements\"), "
-        "and reject stiff cover-letter filler or robotic resume dumps.\n"
-        "Reject (approved=false) with clear suggested_changes if there is ANY unsupported factual claim or robotic template phrasing."
+        "(4) every candidate company/skill/project/experience claim exists in CandidateProfile, "
+        "(5) natural, warm, non-monotonous 3-part structure with zero em dashes and zero AI cold-email clichés:\n"
+        "  - Opening speaks directly to the recipient about verified company work (reject third-person press-release openings like \"<Company>'s work on X caught my attention\" / \"addresses a critical need\");\n"
+        "  - Middle gives a clean, high-level overview of real companies/teams the candidate has worked at + what they built AND clearly mentions what role/opportunity they are looking for (reject overly niche low-level plumbing dumps or forced random micro-stats);\n"
+        "  - Closing asks politely and naturally (not abruptly) for a brief chat/meet.\n"
+        "Reject (approved=false) with clear suggested_changes if there is ANY unsupported factual claim, missing mention of what the candidate is looking for, monotonous hyper-niche jargon dump, or abrupt/robotic phrasing."
     )
     user_prompt = (
         f"Draft Subject: {draft.subject}\n"
