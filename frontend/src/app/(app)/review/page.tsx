@@ -7,12 +7,11 @@ import {
   countDraftStatuses,
   countUniqueDrafts,
   filterAndSortDrafts,
-  pickNextAwaitingDraft,
   sortDraftsForQueue,
   type DraftStatusFilter,
   type DraftUniqueFilter,
 } from "@/lib/draft-queue";
-import { Card, CardContent, CardHeader, EmptyState } from "@/components/ui/primitives";
+import { Button, Card, CardContent, CardHeader, EmptyState } from "@/components/ui/primitives";
 import { KestrelLoader } from "@/components/ui/KestrelLoader";
 import { Toast, type ToastMessage } from "@/components/ui/Toast";
 import { DraftDetailPane } from "@/components/review/DraftDetailPane";
@@ -21,8 +20,8 @@ import { DraftQueueFilterBar } from "@/components/review/DraftQueueFilterBar";
 export default function EmailReviewPage() {
   const [drafts, setDrafts] = useState<EmailDraftItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<DraftStatusFilter>("ALL");
-  const [uniqueFilter, setUniqueFilter] = useState<DraftUniqueFilter>("ALL");
+  const [statusFilter, setStatusFilter] = useState<DraftStatusFilter>("AWAITING_APPROVAL");
+  const [uniqueFilter, setUniqueFilter] = useState<DraftUniqueFilter>("UNIQUE_BOTH");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [subject, setSubject] = useState("");
@@ -47,20 +46,23 @@ export default function EmailReviewPage() {
     const sorted = sortDraftsForQueue(raw);
     setDrafts(sorted);
 
+    const visible = filterAndSortDrafts(sorted, statusFilter, { uniqueFilter, search: searchQuery });
     if (opts?.advanceFromId) {
-      const nextAwaiting = pickNextAwaitingDraft(sorted, opts.advanceFromId, uniqueFilter);
-      if (nextAwaiting) {
-        select(nextAwaiting);
+      const nextInView = visible.find((d) => d.id !== opts.advanceFromId) || null;
+      if (nextInView) {
+        select(nextInView);
         if (typeof window !== "undefined") {
           window.scrollTo({ top: 0, behavior: "smooth" });
         }
+      } else {
+        setSelectedId(null);
       }
       return sorted;
     }
 
-    const visible = filterAndSortDrafts(sorted, statusFilter, { uniqueFilter, search: searchQuery });
-    const match = (selectedId && visible.find((d) => d.id === selectedId)) || visible[0] || sorted[0] || null;
+    const match = (selectedId && visible.find((d) => d.id === selectedId)) || visible[0] || null;
     if (match) select(match);
+    else setSelectedId(null);
     return sorted;
   };
 
@@ -78,7 +80,9 @@ export default function EmailReviewPage() {
 
   const syncSelectionForFilters = (nextStatus: DraftStatusFilter, nextUnique: DraftUniqueFilter, nextSearch: string) => {
     const nextList = filterAndSortDrafts(drafts, nextStatus, { uniqueFilter: nextUnique, search: nextSearch });
-    if (nextList.length > 0 && !nextList.some((d) => d.id === selectedId)) {
+    if (nextList.length === 0) {
+      setSelectedId(null);
+    } else if (!nextList.some((d) => d.id === selectedId)) {
       select(nextList[0]);
     }
   };
@@ -116,11 +120,11 @@ export default function EmailReviewPage() {
     try {
       await fn();
       const updated = await load({ advanceFromId: opts?.advanceFromId });
-      const remainingAwaiting = updated.filter((d) => d.status === "AWAITING_APPROVAL").length;
+      const remainingInView = filterAndSortDrafts(updated, statusFilter, { uniqueFilter, search: searchQuery }).length;
       const fullMsg = opts?.advanceFromId
-        ? remainingAwaiting > 0
-          ? `${successMsg} Showing next awaiting draft (${remainingAwaiting} left).`
-          : `${successMsg} All awaiting drafts have been reviewed.`
+        ? remainingInView > 0
+          ? `${successMsg} Showing next draft (${remainingInView} left in view).`
+          : `${successMsg} All drafts in this filter have been reviewed.`
         : successMsg;
       showToast("success", opts?.toastTitle || "Success", fullMsg);
     } catch (err) {
@@ -131,7 +135,7 @@ export default function EmailReviewPage() {
     }
   };
 
-  const selected = drafts.find((d) => d.id === selectedId) || null;
+  const selected = visibleDrafts.find((d) => d.id === selectedId) || null;
 
   const statusDot = (status: string) => {
     if (status === "AWAITING_APPROVAL") return "bg-amber-500";
@@ -267,7 +271,7 @@ export default function EmailReviewPage() {
             </CardContent>
           </Card>
 
-          {selected && (
+          {selected ? (
             <DraftDetailPane
               key={selected.id}
               draft={selected} subject={subject} setSubject={setSubject} body={body} setBody={setBody} busy={busy}
@@ -308,6 +312,12 @@ export default function EmailReviewPage() {
                 "Switched recipient and updated greeting.",
                 { toastTitle: "Recipient Switched" },
               )}
+            />
+          ) : (
+            <EmptyState
+              title="No drafts match this filter"
+              description="All awaiting unique drafts in this view have been reviewed. Switch filters or reset to inspect previously contacted or sent drafts."
+              action={<Button variant="outline" size="sm" onClick={handleResetFilters}>Show All Drafts</Button>}
             />
           )}
         </div>

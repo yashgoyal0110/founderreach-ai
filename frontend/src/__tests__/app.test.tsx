@@ -2,6 +2,7 @@ import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import LandingPage from "@/app/page";
+import EmailReviewPage from "@/app/(app)/review/page";
 import { AdminUsersCard } from "@/components/admin/AdminUsersCard";
 import { DraftDetailPane } from "@/components/review/DraftDetailPane";
 import { ResumeProfileEditor } from "@/components/resumes/ResumeProfileEditor";
@@ -199,5 +200,54 @@ describe("Kestrel Frontend Core Flows", () => {
     const switcher = screen.getByLabelText("Switch recipient contact");
     fireEvent.change(switcher, { target: { value: "ct-cto" } });
     expect(onSwitchContact).toHaveBeenCalledWith("ct-cto");
+  });
+
+  it("lands on Awaiting + Unique Only by default on Email Review page", async () => {
+    const sampleDrafts: EmailDraftItem[] = [
+      {
+        id: "d-sent", campaign_id: "c1", company_id: "co-sent", contact_id: "ct-sent",
+        company_name: "AlreadySentCo", company_website: "https://sent.example.com",
+        contact_name: "Sent Founder", contact_role: "CEO", contact_email: "f@sent.example.com",
+        contact_email_status: "verified", subject: "Sent subj", body: "Hi Sent,\n\nNote.\n\nBest,\nAlex",
+        word_count: 50, suggested_cta: "", personalization_evidence: [], candidate_evidence_refs: [], source_urls: [],
+        audit_passed: true, accuracy_score: 90, personalization_score: 90, relevance_score: 90, style_score: 90,
+        audit_report: {}, regeneration_count: 0, status: "SENT", created_at: "2026-12-25T15:00:00Z", updated_at: "2026-12-25T15:00:00Z",
+      },
+      {
+        id: "d-dup", campaign_id: "c1", company_id: "co-dup", contact_id: "ct-dup",
+        company_name: "PreviouslyContactedCo", company_website: "https://dup.example.com",
+        contact_name: "Dup Founder", contact_role: "CEO", contact_email: "f@dup.example.com",
+        contact_email_status: "verified", subject: "Dup subj", body: "Hi Dup,\n\nNote.\n\nBest,\nAlex",
+        word_count: 50, suggested_cta: "", personalization_evidence: [], candidate_evidence_refs: [], source_urls: [],
+        audit_passed: true, accuracy_score: 90, personalization_score: 90, relevance_score: 90, style_score: 90,
+        audit_report: {}, regeneration_count: 0, status: "AWAITING_APPROVAL", created_at: "2026-12-25T14:00:00Z", updated_at: "2026-12-25T14:00:00Z",
+        previously_sent_to_company: true, previously_sent_to_person: false,
+      },
+      {
+        id: "d-unique", campaign_id: "c1", company_id: "co-uniq", contact_id: "ct-uniq",
+        company_name: "FreshUniqueAI", company_website: "https://fresh.example.com",
+        contact_name: "Fresh CTO", contact_role: "CTO", contact_email: "cto@fresh.example.com",
+        contact_email_status: "verified", subject: "Fresh subj", body: "Hi Fresh,\n\nUnique note.\n\nBest,\nAlex",
+        word_count: 55, suggested_cta: "", personalization_evidence: [], candidate_evidence_refs: [], source_urls: [],
+        audit_passed: true, accuracy_score: 94, personalization_score: 92, relevance_score: 93, style_score: 91,
+        audit_report: {}, regeneration_count: 0, status: "AWAITING_APPROVAL", created_at: "2026-12-25T13:00:00Z", updated_at: "2026-12-25T13:00:00Z",
+        previously_sent_to_company: false, previously_sent_to_person: false,
+      },
+    ];
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(sampleDrafts),
+    }));
+
+    render(<EmailReviewPage />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("FreshUniqueAI").length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByText("PreviouslyContactedCo")).not.toBeInTheDocument();
+    expect(screen.queryByText("AlreadySentCo")).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });
