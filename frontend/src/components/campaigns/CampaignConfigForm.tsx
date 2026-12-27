@@ -2,6 +2,7 @@
 
 import type { CampaignConfig, EmailIntegration, ResumeRecord } from "@/lib/types";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from "@/components/ui/primitives";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { CampaignTargetingCard } from "@/components/campaigns/CampaignTargetingCard";
 
 export function CampaignConfigForm({
@@ -43,17 +44,30 @@ export function CampaignConfigForm({
             </div>
             <div>
               <label className="text-xs font-medium text-muted-foreground">Locked Resume Version</label>
-              <select value={resumeId} onChange={(e) => setResumeId(e.target.value)} className="mt-1 flex h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:border-primary/60 focus:outline-none">
-                <option value="">Select uploaded resume...</option>
-                {resumes.map((r) => <option key={r.id} value={r.id}>v{r.version_number} · {r.original_filename}</option>)}
-              </select>
+              <CustomSelect
+                ariaLabel="Locked Resume Version"
+                value={resumeId}
+                onChange={setResumeId}
+                placeholder="Select uploaded resume..."
+                options={[
+                  { value: "", label: "Select uploaded resume..." },
+                  ...resumes.map((r) => ({ value: r.id, label: `v${r.version_number} · ${r.original_filename}` })),
+                ]}
+                className="mt-1"
+              />
             </div>
             <div>
               <label className="text-xs font-medium text-muted-foreground">Sending Email Account</label>
-              <select value={integrationId} onChange={(e) => setIntegrationId(e.target.value)} className="mt-1 flex h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:border-primary/60 focus:outline-none">
-                <option value="">Default connected account</option>
-                {integrations.map((i) => <option key={i.id} value={i.id}>{i.provider.toUpperCase()} · {i.email_address}</option>)}
-              </select>
+              <CustomSelect
+                ariaLabel="Sending Email Account"
+                value={integrationId}
+                onChange={setIntegrationId}
+                options={[
+                  { value: "", label: "Default connected account" },
+                  ...integrations.map((i) => ({ value: i.id, label: `${i.provider.toUpperCase()} · ${i.email_address}` })),
+                ]}
+                className="mt-1"
+              />
             </div>
             <div>
               <label className="text-xs font-medium text-muted-foreground">Companies to Discover (max {maxCompanies})</label>
@@ -65,12 +79,18 @@ export function CampaignConfigForm({
             </div>
             <div>
               <label className="text-xs font-medium text-muted-foreground">Remote Preference</label>
-              <select value={config.remote_preference} onChange={(e) => setConfig({ ...config, remote_preference: e.target.value })} className="mt-1 flex h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:border-primary/60 focus:outline-none">
-                <option value="any">Any (Remote / Onsite / Hybrid)</option>
-                <option value="remote">Remote Preferred</option>
-                <option value="remote_or_relocation">Remote or Relocation</option>
-                <option value="onsite">Onsite / Hybrid</option>
-              </select>
+              <CustomSelect
+                ariaLabel="Remote Preference"
+                value={config.remote_preference}
+                onChange={(v) => setConfig({ ...config, remote_preference: v })}
+                options={[
+                  { value: "any", label: "Any (Remote / Onsite / Hybrid)" },
+                  { value: "remote", label: "Remote Preferred" },
+                  { value: "remote_or_relocation", label: "Remote or Relocation" },
+                  { value: "onsite", label: "Onsite / Hybrid" },
+                ]}
+                className="mt-1"
+              />
             </div>
           </div>
 

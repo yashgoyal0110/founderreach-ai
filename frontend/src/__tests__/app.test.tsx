@@ -6,6 +6,8 @@ import EmailReviewPage from "@/app/(app)/review/page";
 import { AdminUsersCard } from "@/components/admin/AdminUsersCard";
 import { DraftDetailPane } from "@/components/review/DraftDetailPane";
 import { ResumeProfileEditor } from "@/components/resumes/ResumeProfileEditor";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { TagInput } from "@/components/ui/TagInput";
 import { KestrelLoader } from "@/components/ui/KestrelLoader";
 import { filterAndSortDrafts, pickNextAwaitingDraft } from "@/lib/draft-queue";
@@ -277,5 +279,43 @@ describe("Kestrel Frontend Core Flows", () => {
     });
     expect(screen.queryByText("FreshUniqueAI")).not.toBeInTheDocument();
     vi.unstubAllGlobals();
+  });
+
+  it("supports custom dropdown option selection and sign-out confirmation dialog", () => {
+    const onChange = vi.fn();
+    render(
+      <CustomSelect
+        ariaLabel="Remote Preference"
+        value="any"
+        onChange={onChange}
+        options={[
+          { value: "any", label: "Any (Remote / Onsite / Hybrid)" },
+          { value: "remote", label: "Remote Preferred" },
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Remote Preference/i }));
+    fireEvent.click(screen.getByRole("option", { name: /Remote Preferred/i }));
+    expect(onChange).toHaveBeenCalledWith("remote");
+
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+    render(
+      <ConfirmDialog
+        open={true}
+        title="Sign out of Kestrel?"
+        description="You will be signed out on this browser."
+        confirmLabel="Sign out"
+        cancelLabel="Stay signed in"
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+      />
+    );
+    expect(screen.getByText(/Sign out of Kestrel\?/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Stay signed in/i }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: /^Sign out$/i }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 });

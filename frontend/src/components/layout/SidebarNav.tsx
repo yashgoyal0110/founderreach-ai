@@ -111,7 +111,13 @@ export function SidebarNav({
             <div className="truncate text-xs font-medium">{user?.full_name}</div>
             <div className="truncate text-[11px] text-muted-foreground">{user?.email}</div>
           </div>
-          <button onClick={onLogout} className="rounded-md p-1.5 text-muted-foreground hover:bg-background hover:text-rose-500" title="Sign out">
+          <button
+            type="button"
+            onClick={onLogout}
+            aria-label="Sign out"
+            title="Sign out"
+            className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-background hover:text-rose-500"
+          >
             <LogOut className="h-3.5 w-3.5" />
           </button>
         </div>

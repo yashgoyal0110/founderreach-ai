@@ -4,6 +4,7 @@ import { Fragment, useState } from "react";
 import { Check, Copy, Eye, EyeOff, KeyRound, RefreshCw, Ticket } from "lucide-react";
 import { ApiError, apiRequest } from "@/lib/api";
 import { AlertBanner, Button, Card, CardContent, CardHeader, CardTitle, Input } from "@/components/ui/primitives";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { InlineLoader } from "@/components/ui/KestrelLoader";
 import { AdminAddUserCard } from "@/components/admin/AdminAddUserCard";
 
@@ -128,15 +129,18 @@ export function AdminUsersCard({ users, onReload }: { users: AdminUser[]; onRelo
                     <div className="text-xs text-muted-foreground">{u.email}</div>
                   </td>
                   <td className="py-2.5 pr-3">
-                    <select
+                    <CustomSelect
+                      size="sm"
+                      ariaLabel={`Role for ${u.email}`}
                       value={u.role}
                       disabled={busyId === u.id}
-                      onChange={(e) => patchUser(u.id, { role: e.target.value })}
-                      className="h-8 rounded-md border border-border bg-background px-2 text-xs"
-                    >
-                      <option value="user">user</option>
-                      <option value="super_admin">super_admin</option>
-                    </select>
+                      onChange={(v) => patchUser(u.id, { role: v })}
+                      options={[
+                        { value: "user", label: "user" },
+                        { value: "super_admin", label: "super_admin" },
+                      ]}
+                      className="w-32"
+                    />
                   </td>
                   <td className="py-2.5 pr-3">
                     <Input

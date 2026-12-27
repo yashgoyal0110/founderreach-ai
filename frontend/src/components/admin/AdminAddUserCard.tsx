@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Check, Copy, UserPlus } from "lucide-react";
 import { apiRequest, ApiError } from "@/lib/api";
 import { AlertBanner, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from "@/components/ui/primitives";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { InlineLoader } from "@/components/ui/KestrelLoader";
 
 export function AdminAddUserCard({ onCreated }: { onCreated: () => void }) {
@@ -70,10 +71,17 @@ export function AdminAddUserCard({ onCreated }: { onCreated: () => void }) {
           <Input placeholder="Full Name" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
           <Input type="email" required placeholder="Email address" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           <Input type="password" required minLength={8} placeholder="Password (8+ chars)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-          <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} className="flex h-9 rounded-lg border border-border bg-background px-2.5 text-xs">
-            <option value="user">User</option>
-            <option value="super_admin">Super Admin</option>
-          </select>
+          <CustomSelect
+            size="sm"
+            ariaLabel="New user role"
+            value={form.role}
+            onChange={(v) => setForm({ ...form, role: v })}
+            options={[
+              { value: "user", label: "User" },
+              { value: "super_admin", label: "Super Admin" },
+            ]}
+            className="h-9"
+          />
           <Input type="number" min={1} max={200} placeholder="Daily limit" value={form.daily_send_limit} onChange={(e) => setForm({ ...form, daily_send_limit: e.target.value })} />
           <Button type="submit" disabled={creating}>{creating ? <><InlineLoader /> Adding...</> : "Create User"}</Button>
         </form>

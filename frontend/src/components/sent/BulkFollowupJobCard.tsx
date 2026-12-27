@@ -3,6 +3,7 @@
 import { Play, RefreshCw } from "lucide-react";
 import type { Campaign } from "@/lib/types";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, StatusBadge } from "@/components/ui/primitives";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { InlineLoader } from "@/components/ui/KestrelLoader";
 
 export interface FollowupJobRow {
@@ -58,33 +59,37 @@ export function BulkFollowupJobCard({
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-[190px]">
             <label className="block text-[11px] font-medium text-muted-foreground">Campaign Scope</label>
-            <select
+            <CustomSelect
+              size="sm"
+              ariaLabel="Campaign Scope"
               value={campaignId}
-              onChange={(e) => setCampaignId(e.target.value)}
-              className="flex h-9 rounded-lg border border-border bg-background px-3 text-xs"
-            >
-              <option value="">All Campaigns</option>
-              {campaigns.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
+              onChange={(v) => setCampaignId(v)}
+              options={[
+                { value: "", label: "All Campaigns" },
+                ...campaigns.map((c) => ({ value: c.id, label: c.name })),
+              ]}
+              className="h-9"
+            />
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-[205px]">
             <label className="block text-[11px] font-medium text-muted-foreground">Minimum Wait Since Last Email</label>
-            <select
+            <CustomSelect
+              size="sm"
+              ariaLabel="Minimum Wait Since Last Email"
               value={String(minDays)}
-              onChange={(e) => setMinDays(Number(e.target.value))}
-              className="flex h-9 rounded-lg border border-border bg-background px-3 text-xs"
-            >
-              <option value="0">Any time (all unreplied)</option>
-              <option value="2">2+ days since last email</option>
-              <option value="3">3+ days since last email</option>
-              <option value="5">5+ days since last email</option>
-              <option value="7">7+ days since last email</option>
-            </select>
+              onChange={(v) => setMinDays(Number(v))}
+              options={[
+                { value: "0", label: "Any time (all unreplied)" },
+                { value: "2", label: "2+ days since last email" },
+                { value: "3", label: "3+ days since last email" },
+                { value: "5", label: "5+ days since last email" },
+                { value: "7", label: "7+ days since last email" },
+              ]}
+              className="h-9"
+            />
           </div>
 
           <Button

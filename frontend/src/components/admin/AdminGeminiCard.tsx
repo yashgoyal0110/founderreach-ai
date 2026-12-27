@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { apiRequest, ApiError } from "@/lib/api";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from "@/components/ui/primitives";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 
 export interface GeminiCfg {
   api_key_configured: boolean;
@@ -92,13 +93,14 @@ export function AdminGeminiCard({
             ).map(([field, label]) => (
               <div key={field}>
                 <label className="text-[11px] font-medium text-muted-foreground">{label}</label>
-                <select
+                <CustomSelect
+                  size="sm"
+                  ariaLabel={label}
                   value={gemini[field]}
-                  onChange={(e) => setGemini({ ...gemini, [field]: e.target.value })}
-                  className="mt-1 flex h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs focus:border-primary/60 focus:outline-none"
-                >
-                  {modelChoices.map((m) => <option key={m} value={m}>{m}</option>)}
-                </select>
+                  onChange={(v) => setGemini({ ...gemini, [field]: v })}
+                  options={modelChoices.map((m) => ({ value: m, label: m }))}
+                  className="mt-1 h-9"
+                />
               </div>
             ))}
           </div>

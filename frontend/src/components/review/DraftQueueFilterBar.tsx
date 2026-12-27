@@ -2,6 +2,7 @@
 
 import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/primitives";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import type { DraftStatusFilter, DraftUniqueFilter } from "@/lib/draft-queue";
 
 const PRIMARY_TABS: { id: DraftStatusFilter; label: string }[] = [
@@ -63,21 +64,22 @@ export function DraftQueueFilterBar({
         </div>
 
         {showUnique && (
-          <select
-            aria-label="Filter by previously sent uniqueness"
+          <CustomSelect
+            ariaLabel="Filter by previously sent uniqueness"
+            size="sm"
+            variant="pill"
+            align="right"
+            activeHighlight={uniqueFilter !== "ALL"}
             value={uniqueFilter}
-            onChange={(e) => onUniqueChange(e.target.value as DraftUniqueFilter)}
-            className={`h-8 shrink-0 rounded-lg border px-2 text-[11px] font-medium transition-colors focus:border-primary/60 focus:outline-none ${
-              uniqueFilter !== "ALL"
-                ? "border-primary/30 bg-primary/10 text-primary"
-                : "border-border/70 bg-muted/35 text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <option value="UNIQUE_BOTH">Unique ({uniqueCounts.UNIQUE_BOTH})</option>
-            <option value="UNIQUE_COMPANY">New Co. ({uniqueCounts.UNIQUE_COMPANY})</option>
-            <option value="UNIQUE_PERSON">New Person ({uniqueCounts.UNIQUE_PERSON})</option>
-            <option value="ALL">Include Prior ({uniqueCounts.ALL})</option>
-          </select>
+            onChange={(v) => onUniqueChange(v as DraftUniqueFilter)}
+            options={[
+              { value: "UNIQUE_BOTH", label: "Unique", badge: uniqueCounts.UNIQUE_BOTH },
+              { value: "UNIQUE_COMPANY", label: "New Co.", badge: uniqueCounts.UNIQUE_COMPANY },
+              { value: "UNIQUE_PERSON", label: "New Person", badge: uniqueCounts.UNIQUE_PERSON },
+              { value: "ALL", label: "Include Prior", badge: uniqueCounts.ALL },
+            ]}
+            className="shrink-0"
+          />
         )}
       </div>
 
@@ -101,25 +103,22 @@ export function DraftQueueFilterBar({
           );
         })}
 
-        <select
-          aria-label="More draft buckets"
+        <CustomSelect
+          ariaLabel="More draft buckets"
+          size="xs"
+          variant="segmented"
+          align="right"
+          placeholder="More"
+          activeHighlight={isSecondaryActive}
           value={isSecondaryActive ? statusFilter : ""}
-          onChange={(e) => {
-            if (e.target.value) onStatusChange(e.target.value as DraftStatusFilter);
-          }}
-          className={`h-[26px] max-w-[102px] rounded-md px-1.5 text-[11px] font-medium transition-all focus:outline-none cursor-pointer ${
-            isSecondaryActive
-              ? "bg-background text-foreground shadow-sm"
-              : "bg-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          {!isSecondaryActive && <option value="" disabled>More</option>}
-          {availableSecondary.map((opt) => (
-            <option key={opt.id} value={opt.id}>
-              {opt.label} ({statusCounts[opt.id]})
-            </option>
-          ))}
-        </select>
+          onChange={(v) => onStatusChange(v as DraftStatusFilter)}
+          options={availableSecondary.map((opt) => ({
+            value: opt.id,
+            label: opt.label,
+            badge: statusCounts[opt.id],
+          }))}
+          className="shrink-0"
+        />
       </div>
     </div>
   );

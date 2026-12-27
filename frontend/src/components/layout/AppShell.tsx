@@ -6,22 +6,36 @@ import { Menu, Moon, Sun, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useTheme } from "@/lib/theme-context";
 import { SidebarNav } from "@/components/layout/SidebarNav";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
-  const handleLogout = async () => {
-    await logout();
-    router.push("/login");
+  const requestLogout = () => {
+    setMobileOpen(false);
+    setConfirmSignOut(true);
+  };
+
+  const confirmLogout = async () => {
+    setSigningOut(true);
+    try {
+      await logout();
+      setConfirmSignOut(false);
+      router.push("/login");
+    } finally {
+      setSigningOut(false);
+    }
   };
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
       <aside className="hidden w-60 shrink-0 flex-col border-r border-border/80 bg-card/90 backdrop-blur md:flex">
-        <SidebarNav user={user} onLogout={handleLogout} />
+        <SidebarNav user={user} onLogout={requestLogout} />
       </aside>
 
       {mobileOpen && (
@@ -31,7 +45,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button onClick={() => setMobileOpen(false)} className="absolute right-3 top-3.5 rounded-md p-1 text-muted-foreground">
               <X className="h-4 w-4" />
             </button>
-            <SidebarNav user={user} onNavigate={() => setMobileOpen(false)} onLogout={handleLogout} />
+            <SidebarNav user={user} onNavigate={() => setMobileOpen(false)} onLogout={requestLogout} />
           </aside>
         </div>
       )}
@@ -55,6 +69,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
         <main className="flex-1 px-4 py-6 md:px-8 md:py-7 max-w-6xl w-full mx-auto">{children}</main>
       </div>
+
+      <ConfirmDialog
+        open={confirmSignOut}
+        title="Sign out of Kestrel?"
+        description={`You will be signed out of ${user?.email || "your account"} on this browser. Your running campaigns and drafts will remain intact.`}
+        confirmLabel={signingOut ? "Signing out..." : "Sign out"}
+        cancelLabel="Stay signed in"
+        tone="danger"
+        busy={signingOut}
+        onConfirm={confirmLogout}
+        onCancel={() => setConfirmSignOut(false)}
+      />
     </div>
   );
 }
