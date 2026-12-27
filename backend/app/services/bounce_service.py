@@ -132,10 +132,10 @@ def sync_bounces_for_integration(db: Session, integration: EmailIntegration) -> 
 
     known = {(r[0] or "").strip().lower() for r in rows if r[0]}
     dates = [r[1] for r in rows if r[1] is not None]
-    earliest = min(dates) if dates else (datetime.now(timezone.utc) - timedelta(days=30))
-    if earliest.tzinfo is None:
-        earliest = earliest.replace(tzinfo=timezone.utc)
-    imap_date = (earliest - timedelta(days=1)).strftime("%d-%b-%Y")
+    base_since = integration.last_synced_at or (min(dates) if dates else (datetime.now(timezone.utc) - timedelta(days=14)))
+    if base_since.tzinfo is None:
+        base_since = base_since.replace(tzinfo=timezone.utc)
+    imap_date = (base_since - timedelta(days=2)).strftime("%d-%b-%Y")
     own = (integration.email_address or "").strip().lower()
 
     found_reasons: dict[str, str] = {}
@@ -143,18 +143,21 @@ def sync_bounces_for_integration(db: Session, integration: EmailIntegration) -> 
         with imaplib.IMAP4_SSL(host, integration.imap_port or 993, timeout=15) as imap:
             imap.login(integration.smtp_username or integration.email_address, decrypt_secret(integration.encrypted_smtp_password))
             imap.select("INBOX", readonly=True)
-            for q in (f'(SINCE "{imap_date}" FROM "mailer-daemon")', f'(SINCE "{imap_date}" FROM "postmaster")'):
-                st, data = imap.search(None, q)
-                if st == "OK" and data and data[0]:
-                    for num in data[0].split()[-200:]:
-                        _, raw = imap.fetch(num, "(BODY.PEEK[])")
-                        if raw and isinstance(raw[0], tuple) and len(raw[0]) >= 2:
-                            rb = raw[0][1]
-                            addrs = extract_bounced_recipients_from_dsn(rb, known, own)
-                            if addrs:
-                                summary = extract_dsn_error_summary(rb)
-                                for a in addrs:
-                                    found_reasons[a] = summary
+            st, data = imap.search(None, f'(SINCE "{imap_date}" (OR FROM "mailer-daemon" FROM "postmaster"))')
+            if st != "OK" or not data or not data[0]:
+                st, data = imap.search(None, f'(SINCE "{imap_date}" FROM "mailer-daemon")')
+            nums = (data[0].split()[-60:]) if (st == "OK" and data and data[0]) else []
+            for i in range(0, len(nums), 25):
+                chunk = nums[i : i + 25]
+                _, items = imap.fetch(b",".join(chunk), "(BODY.PEEK[])")
+                for entry in items or []:
+                    if isinstance(entry, tuple) and len(entry) >= 2 and isinstance(entry[1], (bytes, bytearray)):
+                        rb = bytes(entry[1])
+                        addrs = extract_bounced_recipients_from_dsn(rb, known, own)
+                        if addrs:
+                            summary = extract_dsn_error_summary(rb)
+                            for a in addrs:
+                                found_reasons[a] = summary
     except Exception as exc:
         logger.info("IMAP bounce scan skipped", extra={"extra_data": {"email": own, "error": str(exc)[:160]}})
         return 0
