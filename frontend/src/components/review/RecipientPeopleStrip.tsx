@@ -54,10 +54,10 @@ export function RecipientPeopleStrip({
     });
   }, [contacts]);
 
-  const defaultSelected = useMemo(
-    () => contactEligibility.filter((x) => x.eligible).map((x) => x.ct.id),
-    [contactEligibility],
-  );
+  const defaultSelected = useMemo(() => {
+    const verified = contactEligibility.filter((x) => x.eligible && x.ct.email_verification_status === "verified").map((x) => x.ct.id);
+    return verified.length > 0 ? verified : contactEligibility.filter((x) => x.eligible).slice(0, 1).map((x) => x.ct.id);
+  }, [contactEligibility]);
   const [selectedIds, setSelectedIds] = useState<string[]>(defaultSelected);
   const eligibleCount = defaultSelected.length;
 
@@ -156,6 +156,11 @@ export function RecipientPeopleStrip({
                     <span className="font-medium text-foreground">{ct.full_name}</span>
                     <span className="text-muted-foreground">({ct.role_title})</span>
                     {ct.email && <span className="text-[11px] text-muted-foreground font-mono">· {ct.email}</span>}
+                    {ct.email_verification_status === "unverified" && (
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                        Guessed
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px]">
                     {eligible ? (

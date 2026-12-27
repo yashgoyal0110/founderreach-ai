@@ -26,6 +26,7 @@ export function BulkFollowupJobCard({
   eligibleCount,
   startingAll,
   latestJob,
+  syncing = false,
   onStartAll,
   onRefresh,
 }: {
@@ -37,6 +38,7 @@ export function BulkFollowupJobCard({
   eligibleCount: number;
   startingAll: boolean;
   latestJob: FollowupJobRow | null;
+  syncing?: boolean;
   onStartAll: () => void;
   onRefresh: () => void;
 }) {
@@ -52,8 +54,9 @@ export function BulkFollowupJobCard({
               Automatic cron follow-ups are off. Trigger follow-ups per email below, or start a background follow-up job for all eligible unreplied emails here.
             </CardDescription>
           </div>
-          <Button variant="outline" size="sm" onClick={onRefresh}>
-            <RefreshCw className="h-3.5 w-3.5" /> Refresh
+          <Button variant="outline" size="sm" onClick={onRefresh} disabled={syncing}>
+            {syncing ? <InlineLoader /> : <RefreshCw className="h-3.5 w-3.5" />}
+            {syncing ? "Syncing..." : "Sync Bounces & Replies"}
           </Button>
         </div>
       </CardHeader>

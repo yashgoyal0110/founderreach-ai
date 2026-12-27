@@ -39,6 +39,27 @@ TWO_LABEL_PUBLIC_SUFFIXES = {
 }
 OFFLINE_TEST_SUFFIXES = (".example.com", ".example.org", ".example.net", ".example", ".test", ".localhost")
 OFFLINE_TEST_DOMAINS = {"example.com", "example.org", "example.net", "localhost"}
+HONORIFIC_TOKENS = {"dr", "prof", "mr", "ms", "mrs", "miss", "sir", "eng", "ir", "md", "phd"}
+THIRD_PARTY_EMAIL_DOMAINS = {
+    "example.com", "sentry.io", "wixpress.com", "w3.org", "schema.org",
+    "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "yahoo.com",
+    "github.com", "linkedin.com", "x.com", "twitter.com",
+}
+
+
+def _clean_person_name_parts(full_name: str) -> list[str]:
+    parts: list[str] = []
+    for raw in (full_name or "").split():
+        cleaned = re.sub(r"[^a-z]", "", raw.lower())
+        if len(cleaned) >= 2 and cleaned not in HONORIFIC_TOKENS:
+            parts.append(cleaned)
+    return parts
+
+
+def _brand_stem(domain: str) -> str:
+    reg = registrable_domain(domain)
+    label = reg.split(".")[0] if reg else ""
+    return re.sub(r"[^a-z0-9]", "", label.lower())
 
 
 class _PersonEmailLookupSchema(BaseModel):
@@ -79,7 +100,11 @@ def is_domain_aligned_with_company(email: str, company_website: str) -> bool:
         return False
     if is_academic_or_institutional_domain(email_dom) and not is_academic_or_institutional_domain(comp_dom):
         return False
-    return registrable_domain(email_dom) == registrable_domain(comp_dom)
+    if registrable_domain(email_dom) == registrable_domain(comp_dom):
+        return True
+    # Also align brand-identical corporate mail domains (e.g. micro-agi.com on microagi.ai)
+    e_stem, c_stem = _brand_stem(email_dom), _brand_stem(comp_dom)
+    return bool(len(e_stem) >= 5 and e_stem == c_stem and email_dom not in THIRD_PARTY_EMAIL_DOMAINS)
 
 
 def _is_valid_outreach_email(email: str) -> bool:
@@ -148,8 +173,13 @@ def scrape_public_emails_from_site(company_website: str) -> list[dict[str, str]]
                     candidates.append(f"{m.group(1)}@{m.group(2)}.{m.group(3)}")
                 for raw in candidates:
                     e = raw.strip().lower().rstrip(".,;:")
-                    if _is_valid_outreach_email(e) and e not in found:
+                    if e in found or "@" not in e or any(e.endswith(ext) for ext in BAD_EMAIL_EXTENSIONS):
+                        continue
+                    if _is_valid_outreach_email(e):
                         found[e] = {"email": e, "source_url": page_url, "source_title": title}
+                    elif is_domain_aligned_with_company(e, company_website):
+                        # Keep brand-aligned generic inbox (e.g. info@micro-agi.com) strictly as a mail-domain hint, marked domain_hint_only
+                        found[e] = {"email": e, "source_url": page_url, "source_title": title, "domain_hint_only": "1"}
             except Exception:
                 continue
             if len(found) >= 6:
@@ -158,11 +188,15 @@ def scrape_public_emails_from_site(company_website: str) -> list[dict[str, str]]
 
 
 def _match_email_to_person(full_name: str, emails: list[dict[str, str]], company_website: str = "") -> dict[str, str] | None:
-    parts = [re.sub(r"[^a-z]", "", p.lower()) for p in full_name.split() if len(p) >= 2]
+    parts = _clean_person_name_parts(full_name)
     first = parts[0] if parts else ""
     last = parts[-1] if len(parts) > 1 else ""
     for item in emails:
+        if item.get("domain_hint_only"):
+            continue
         addr = item["email"].strip().lower()
+        if not _is_valid_outreach_email(addr):
+            continue
         if company_website and not is_domain_aligned_with_company(addr, company_website):
             continue
         if not check_domain_has_mx(addr.split("@")[-1]):
@@ -173,6 +207,7 @@ def _match_email_to_person(full_name: str, emails: list[dict[str, str]], company
             or local.startswith(f"{first}.")
             or local.startswith(f"{first}_")
             or (last and first in local and last[:3] in local)
+            or (last and local == f"{first[0]}{last}")
         ):
             return item
     return None
@@ -181,7 +216,9 @@ def _match_email_to_person(full_name: str, emails: list[dict[str, str]], company
 def _pick_official_company_inbox(emails: list[dict[str, str]], company_website: str) -> dict[str, str] | None:
     aligned = [
         e for e in emails
-        if is_domain_aligned_with_company(e["email"], company_website)
+        if not e.get("domain_hint_only")
+        and _is_valid_outreach_email(e["email"])
+        and is_domain_aligned_with_company(e["email"], company_website)
         and check_domain_has_mx(e["email"].split("@")[-1])
     ]
     for pref in PREFERRED_ROLE_INBOXES:
@@ -191,10 +228,30 @@ def _pick_official_company_inbox(emails: list[dict[str, str]], company_website: 
     return None
 
 
-def suggest_unverified_pattern(full_name: str, company_domain: str) -> str:
-    parts = [re.sub(r"[^a-z]", "", p.lower()) for p in full_name.split() if len(p) >= 2]
+def _infer_company_mail_domain_and_style(scraped: list[dict[str, str]], company_website: str) -> tuple[str, bool]:
+    """Infers the company's actual mail domain (e.g. micro-agi.com vs microagi.ai) and whether site emails use first.last@."""
+    fallback_dom = normalize_domain(company_website)
+    domain_counts: dict[str, int] = {}
+    uses_dot_format = False
+    for item in scraped:
+        addr = (item.get("email") or "").strip().lower()
+        if "@" not in addr or not is_domain_aligned_with_company(addr, company_website):
+            continue
+        local, _, dom = addr.partition("@")
+        if check_domain_has_mx(dom):
+            domain_counts[dom] = domain_counts.get(dom, 0) + 1
+            if "." in local and not is_role_inbox(addr):
+                uses_dot_format = True
+    best_dom = max(domain_counts, key=lambda d: domain_counts[d]) if domain_counts else fallback_dom
+    return best_dom, uses_dot_format
+
+
+def suggest_unverified_pattern(full_name: str, company_domain: str, *, prefer_dot: bool = False) -> str:
+    parts = _clean_person_name_parts(full_name)
     if not parts or not company_domain or "." not in company_domain:
         return ""
+    if prefer_dot and len(parts) >= 2:
+        return f"{parts[0]}.{parts[-1]}@{company_domain}"
     return f"{parts[0]}@{company_domain}"
 
 
@@ -253,6 +310,7 @@ def enrich_contact_email(
         )
         src = lookup.source_url or (grounding[0]["url"] if grounding else "")
         cand_email = (lookup.email or "").strip().lower()
+        claim_low = (lookup.extracted_claim or "").strip().lower()
         if (
             lookup.is_direct_public_match
             and _is_valid_outreach_email(cand_email)
@@ -260,11 +318,12 @@ def enrich_contact_email(
             and is_domain_aligned_with_company(cand_email, company_website)
             and check_domain_has_mx(cand_email.split("@")[-1])
             and src.startswith(("http://", "https://"))
+            and (not claim_low or cand_email in claim_low)
         ):
             return {
                 "email": cand_email, "status": "verified",
                 "source_url": src, "source_title": lookup.source_title or "Public Web Source",
-                "claim": lookup.extracted_claim or f"Publicly listed work email for {full_name}",
+                "claim": lookup.extracted_claim or f"Publicly listed work email {cand_email} for {full_name}",
             }
         alt_src = lookup.alternate_source_url or src
         alt_email = (lookup.alternate_company_email or "").strip().lower()
@@ -287,14 +346,15 @@ def enrich_contact_email(
             "claim": f"Official founder/hiring inbox {inbox['email']} published on {company_name} website",
         }
 
-    # Stage 4: MX-checked unverified pattern (clearly flagged unverified, never verified)
-    if domain and not is_academic_or_institutional_domain(domain) and check_domain_has_mx(domain):
-        suggested = suggest_unverified_pattern(full_name, domain)
+    # Stage 4: MX-checked unverified pattern using site-inferred mail domain & naming style (clearly flagged unverified)
+    mail_dom, prefer_dot = _infer_company_mail_domain_and_style(scraped, company_website)
+    if mail_dom and not is_academic_or_institutional_domain(mail_dom) and check_domain_has_mx(mail_dom):
+        suggested = suggest_unverified_pattern(full_name, mail_dom, prefer_dot=prefer_dot)
         if suggested:
             return {
                 "email": suggested, "status": "unverified",
-                "source_url": company_website, "source_title": f"DNS MX verified ({domain})",
-                "claim": f"MX record confirmed for {domain}; pattern {suggested} is unverified — confirm before sending.",
+                "source_url": company_website, "source_title": f"DNS MX verified ({mail_dom})",
+                "claim": f"MX record confirmed for {mail_dom}; pattern {suggested} is unverified — confirm before sending.",
             }
 
     return {"email": "", "status": "missing", "source_url": "", "source_title": "", "claim": ""}

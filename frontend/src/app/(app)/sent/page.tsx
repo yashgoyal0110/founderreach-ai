@@ -18,6 +18,7 @@ export default function SentEmailsPage() {
   const [search, setSearch] = useState("");
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [startingAll, setStartingAll] = useState(false);
+  const [syncingInbox, setSyncingInbox] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
 
@@ -31,9 +32,38 @@ export default function SentEmailsPage() {
     setSent(s); setJobs(j); setCampaigns(cs);
   }, [campaignId]);
 
+  const syncBouncesAndReload = useCallback(async (showFeedback = false) => {
+    setSyncingInbox(true);
+    try {
+      const res = await apiRequest<{ new_replies: number; new_bounces?: number }>("/outreach/replies/sync", { method: "POST" });
+      await load();
+      if (showFeedback) {
+        const b = res.new_bounces || 0;
+        const r = res.new_replies || 0;
+        setToast({
+          id: Date.now(),
+          tone: "success",
+          title: "Inbox Synced",
+          message: `Detected ${b} new bounce${b === 1 ? "" : "s"} and ${r} new repl${r === 1 ? "y" : "ies"}.`,
+        });
+      }
+    } catch {
+      await load().catch(() => {});
+    } finally {
+      setSyncingInbox(false);
+    }
+  }, [load]);
+
   useEffect(() => {
     setLoading(true);
-    load().catch(() => {}).finally(() => setLoading(false));
+    load()
+      .then(() => {
+        // Silently sync recent mailer-daemon bounces & replies in background on page open
+        syncBouncesAndReload(false).catch(() => {});
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
   const latestJob = jobs[0] || null;
@@ -54,9 +84,10 @@ export default function SentEmailsPage() {
     const q = search.trim().toLowerCase();
     return sent.filter((s) => {
       if (rowFilter === "ELIGIBLE" && !s.can_followup) return false;
+      if (rowFilter === "BOUNCED" && s.delivery_status !== "bounced" && s.delivery_status !== "failed") return false;
       if (rowFilter === "REPLIED" && !s.has_reply) return false;
       if (rowFilter === "FOLLOWUPS" && s.sequence_step === 0) return false;
-      if (q && !`${s.recipient_email} ${s.company_name || ""} ${s.contact_name || ""} ${s.subject}`.toLowerCase().includes(q)) return false;
+      if (q && !`${s.recipient_email} ${s.company_name || ""} ${s.contact_name || ""} ${s.subject} ${s.error_message || ""}`.toLowerCase().includes(q)) return false;
       return true;
     });
   }, [sent, rowFilter, search]);
@@ -95,8 +126,9 @@ export default function SentEmailsPage() {
     }
   };
 
-  const initialCount = sent.filter((s) => s.sequence_step === 0).length;
-  const fuCount = sent.filter((s) => s.sequence_step >= 1).length;
+  const initialCount = sent.filter((s) => s.sequence_step === 0 && s.delivery_status === "sent").length;
+  const bouncedCount = sent.filter((s) => s.delivery_status === "bounced" || s.delivery_status === "failed").length;
+  const fuCount = sent.filter((s) => s.sequence_step >= 1 && s.delivery_status === "sent").length;
   const repliedCount = sent.filter((s) => s.sequence_step === 0 && s.has_reply).length;
 
   return (
@@ -104,10 +136,13 @@ export default function SentEmailsPage() {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Sent Emails &amp; Follow-Ups</h1>
-          <p className="text-xs text-muted-foreground">Trigger follow-ups per email or start a bulk follow-up job on demand.</p>
+          <p className="text-xs text-muted-foreground">Delivered threads, synced Gmail/Outlook bounces, and on-demand follow-ups.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground tabular-nums">
-          <span><strong className="text-foreground">{initialCount}</strong> Initial</span>
+          <span><strong className="text-foreground">{initialCount}</strong> Delivered</span>
+          {bouncedCount > 0 && (
+            <span><strong className="text-rose-600 dark:text-rose-400">{bouncedCount}</strong> Bounced</span>
+          )}
           <span><strong className="text-foreground">{fuCount}</strong> Follow-Ups</span>
           <span><strong className="text-emerald-600 dark:text-emerald-400">{repliedCount}</strong> Replied</span>
           <span><strong className="text-primary">{eligibleItems.length}</strong> Eligible</span>
@@ -117,7 +152,8 @@ export default function SentEmailsPage() {
       <BulkFollowupJobCard
         campaigns={campaigns} campaignId={campaignId} setCampaignId={setCampaignId}
         minDays={minDays} setMinDays={setMinDays} eligibleCount={eligibleItems.length}
-        startingAll={startingAll} latestJob={latestJob} onStartAll={startAll} onRefresh={() => load()}
+        startingAll={startingAll} latestJob={latestJob} syncing={syncingInbox}
+        onStartAll={startAll} onRefresh={() => syncBouncesAndReload(true)}
       />
 
       <SentThreadsTable

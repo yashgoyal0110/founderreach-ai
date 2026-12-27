@@ -26,7 +26,7 @@ export interface SentItem {
   followup_block_reason?: string | null;
 }
 
-export type SentRowFilter = "ALL" | "ELIGIBLE" | "REPLIED" | "FOLLOWUPS";
+export type SentRowFilter = "ALL" | "ELIGIBLE" | "BOUNCED" | "REPLIED" | "FOLLOWUPS";
 
 interface Props {
   rows: SentItem[];
@@ -40,7 +40,13 @@ interface Props {
   onSendFollowup: (item: SentItem) => void;
 }
 
-const TABS: [SentRowFilter, string][] = [["ALL", "All"], ["ELIGIBLE", "Eligible"], ["FOLLOWUPS", "Follow-Ups"], ["REPLIED", "Replied"]];
+const TABS: [SentRowFilter, string][] = [
+  ["ALL", "All"],
+  ["ELIGIBLE", "Eligible"],
+  ["BOUNCED", "Bounced"],
+  ["FOLLOWUPS", "Follow-Ups"],
+  ["REPLIED", "Replied"],
+];
 
 export function SentThreadsTable({ rows, loading, rowFilter, setRowFilter, search, setSearch, sendingId, isJobRunning, onSendFollowup }: Props) {
   return (
@@ -89,7 +95,16 @@ export function SentThreadsTable({ rows, loading, rowFilter, setRowFilter, searc
                     <td className="px-3 py-2.5 text-xs max-w-xs truncate">{s.subject}</td>
                     <td className="px-3 py-2.5 text-xs">{s.sequence_step === 0 ? "Initial" : `Follow-up #${s.sequence_step}`}</td>
                     <td className="px-3 py-2.5 text-xs">
-                      {s.has_reply ? (
+                      {s.delivery_status === "bounced" || s.delivery_status === "failed" ? (
+                        <div className="space-y-0.5">
+                          <StatusBadge status={s.delivery_status} />
+                          {s.error_message && (
+                            <div className="max-w-[240px] truncate text-[10px] text-rose-600 dark:text-rose-400" title={s.error_message}>
+                              {s.error_message}
+                            </div>
+                          )}
+                        </div>
+                      ) : s.has_reply ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                           <CheckCircle2 className="h-3 w-3" /> Replied
                         </span>

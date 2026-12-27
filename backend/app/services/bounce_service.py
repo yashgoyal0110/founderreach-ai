@@ -31,6 +31,32 @@ BOUNCE_SUBJECTS = (
 )
 
 
+SMTP_DIAG_RE = re.compile(r"\b(5\d\d[\s\-]+5\.\d+\.\d+[^\r\n]{0,110}|5\.\d+\.\d+[^\r\n]{0,110})", re.IGNORECASE)
+
+
+def _decode_dsn_full_text(msg: Message, raw_bytes: bytes) -> str:
+    chunks: list[str] = [raw_bytes.decode("utf-8", errors="ignore")]
+    for part in msg.walk():
+        for hdr in ("Final-Recipient", "Original-Recipient", "Diagnostic-Code", "Status"):
+            if part.get(hdr):
+                chunks.append(f"{hdr}: {part.get(hdr)}")
+        payload = part.get_payload(decode=True)
+        if payload:
+            charset = part.get_content_charset() or "utf-8"
+            chunks.append(payload.decode(charset, errors="ignore"))
+    return "\n".join(chunks)
+
+
+def extract_dsn_error_summary(raw_bytes: bytes) -> str:
+    msg: Message = message_from_bytes(raw_bytes)
+    txt = _decode_dsn_full_text(msg, raw_bytes)
+    m = SMTP_DIAG_RE.search(txt)
+    if m:
+        cleaned = re.sub(r"\s+", " ", m.group(1)).strip().rstrip(".,;")
+        return f"Hard bounce: {cleaned[:160]}"
+    return "Hard bounce (5xx DSN detected via inbox sync)"
+
+
 def extract_bounced_recipients_from_dsn(raw_bytes: bytes, known_recipients: set[str], own_email: str) -> set[str]:
     msg: Message = message_from_bytes(raw_bytes)
     subj = _decode_mime_words(msg.get("Subject", "")).lower()
@@ -39,7 +65,7 @@ def extract_bounced_recipients_from_dsn(raw_bytes: bytes, known_recipients: set[
     if not any(k in s_low for k in ("mailer-daemon@", "postmaster@")) and not any(k in subj for k in BOUNCE_SUBJECTS):
         return set()
 
-    txt = raw_bytes.decode("utf-8", errors="ignore")
+    txt = _decode_dsn_full_text(msg, raw_bytes)
     low = txt.lower()
     if ("(delay)" in subj or any(m in low for m in DELAY_MARKERS)) and not re.search(r"\b5\.\d+\.\d+\b", low):
         return set()
@@ -112,7 +138,7 @@ def sync_bounces_for_integration(db: Session, integration: EmailIntegration) -> 
     imap_date = (earliest - timedelta(days=1)).strftime("%d-%b-%Y")
     own = (integration.email_address or "").strip().lower()
 
-    found: set[str] = set()
+    found_reasons: dict[str, str] = {}
     try:
         with imaplib.IMAP4_SSL(host, integration.imap_port or 993, timeout=15) as imap:
             imap.login(integration.smtp_username or integration.email_address, decrypt_secret(integration.encrypted_smtp_password))
@@ -123,10 +149,18 @@ def sync_bounces_for_integration(db: Session, integration: EmailIntegration) -> 
                     for num in data[0].split()[-200:]:
                         _, raw = imap.fetch(num, "(BODY.PEEK[])")
                         if raw and isinstance(raw[0], tuple) and len(raw[0]) >= 2:
-                            found |= extract_bounced_recipients_from_dsn(raw[0][1], known, own)
+                            rb = raw[0][1]
+                            addrs = extract_bounced_recipients_from_dsn(rb, known, own)
+                            if addrs:
+                                summary = extract_dsn_error_summary(rb)
+                                for a in addrs:
+                                    found_reasons[a] = summary
     except Exception as exc:
         logger.info("IMAP bounce scan skipped", extra={"extra_data": {"email": own, "error": str(exc)[:160]}})
         return 0
 
-    return sum(1 for addr in sorted(found) if record_hard_bounce(db, workspace_id=integration.workspace_id, bounced_email=addr) > 0)
+    return sum(
+        1 for addr, reason in sorted(found_reasons.items())
+        if record_hard_bounce(db, workspace_id=integration.workspace_id, bounced_email=addr, reason_note=reason) > 0
+    )
 

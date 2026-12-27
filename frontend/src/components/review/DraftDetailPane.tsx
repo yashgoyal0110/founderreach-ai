@@ -91,6 +91,12 @@ export function DraftDetailPane({
           />
         )}
 
+        {!isSent && draft.contact_email && draft.contact_email_status === "unverified" && (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+            <strong>Guessed pattern address:</strong> <code className="font-mono">{draft.contact_email}</code> was not publicly published online (only the domain&apos;s mail server was verified). Confirm or edit the email before sending to avoid 5.1.1 / 5.4.1 bounces.
+          </div>
+        )}
+
         {(draft.previously_sent_to_company || draft.previously_sent_to_person) && (
           <div className="flex flex-wrap items-center gap-1.5">
             {draft.previously_sent_to_company && (

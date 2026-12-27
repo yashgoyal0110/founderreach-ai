@@ -140,9 +140,10 @@ export default function EmailReviewPage() {
 
   const bucketDot = (d: EmailDraftItem) => {
     const b = getDraftBucket(d);
-    if (b === "AWAITING_APPROVAL") return "bg-amber-500";
+    if (b === "AWAITING_APPROVAL") return "bg-emerald-500";
+    if (b === "GUESSED") return "bg-amber-500";
     if (b === "NO_EMAIL") return "bg-slate-400";
-    if (b === "SENT") return "bg-emerald-500";
+    if (b === "SENT") return "bg-primary";
     if (b === "REJECTED") return "bg-rose-400";
     if (b === "MANUAL_REVIEW") return "bg-orange-500";
     return "bg-primary";
@@ -150,7 +151,8 @@ export default function EmailReviewPage() {
 
   const bucketLabel = (d: EmailDraftItem) => {
     const b = getDraftBucket(d);
-    if (b === "AWAITING_APPROVAL") return "Awaiting";
+    if (b === "AWAITING_APPROVAL") return "Verified";
+    if (b === "GUESSED") return "Guessed";
     if (b === "NO_EMAIL") return "No Email";
     if (b === "MANUAL_REVIEW") return "Review";
     if (b === "SENT") return "Sent";
@@ -163,14 +165,20 @@ export default function EmailReviewPage() {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Email Review</h1>
-          <p className="text-xs text-muted-foreground">Review, edit, and send personalized outreach.</p>
+          <p className="text-xs text-muted-foreground">Awaiting shows verified emails; pattern-guessed addresses are separated into Guessed.</p>
         </div>
         {!loading && drafts.length > 0 && (
           <div className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-amber-500" />
-              <strong className="font-semibold text-foreground">{counts.AWAITING_APPROVAL}</strong> Awaiting
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              <strong className="font-semibold text-foreground">{counts.AWAITING_APPROVAL}</strong> Verified Awaiting
             </span>
+            {counts.GUESSED > 0 && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-amber-500" />
+                <strong className="font-semibold text-foreground">{counts.GUESSED}</strong> Guessed
+              </span>
+            )}
             {counts.NO_EMAIL > 0 && (
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-slate-400" />
@@ -178,7 +186,7 @@ export default function EmailReviewPage() {
               </span>
             )}
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              <span className="h-2 w-2 rounded-full bg-primary" />
               <strong className="font-semibold text-foreground">{counts.SENT}</strong> Sent
             </span>
           </div>

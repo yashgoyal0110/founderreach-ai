@@ -115,6 +115,22 @@ def test_email_enrichment_prefers_verified_site_email_and_marks_mx_pattern_unver
         "Liam CTO", "Maya Talent", "NoEmail Founder",
     ]
 
+    # Honorific stripping (never 'dr@...') and brand-aligned mail domain inference (micro-agi.com on microagi.ai)
+    from app.services.email_enrichment import suggest_unverified_pattern
+    assert suggest_unverified_pattern("Dr. Christian Piechnick", "wandelbots.example.com") == "christian@wandelbots.example.com"
+    assert suggest_unverified_pattern("Dr. Christian Piechnick", "wandelbots.example.com", prefer_dot=True) == "christian.piechnick@wandelbots.example.com"
+
+    with patch("app.services.email_enrichment.gemini_service.generate_structured", side_effect=RuntimeError("no key")), \
+         patch("app.services.email_enrichment.check_domain_has_mx", return_value=True):
+        res_brand = enrich_contact_email(
+            db_session, full_name="Bercan Kilic", role_title="CEO",
+            company_name="microagi", company_website="https://www.microagi.ai",
+            site_emails=[{"email": "info@micro-agi.com", "source_url": "https://www.microagi.ai", "source_title": "Home", "domain_hint_only": "1"}],
+            workspace_id="w1", user_id="u1", campaign_id="c1",
+        )
+    assert res_brand["email"] == "bercan@micro-agi.com"
+    assert res_brand["status"] == "unverified"
+
 
 def test_resume_link_included_in_assembled_email_and_campaign_api(client):
     from tests.conftest import auth_headers, register_user

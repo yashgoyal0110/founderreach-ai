@@ -7,11 +7,12 @@ import type { DraftStatusFilter, DraftUniqueFilter } from "@/lib/draft-queue";
 
 const PRIMARY_TABS: { id: DraftStatusFilter; label: string }[] = [
   { id: "AWAITING_APPROVAL", label: "Awaiting" },
+  { id: "GUESSED", label: "Guessed" },
   { id: "NO_EMAIL", label: "No Email" },
-  { id: "SENT", label: "Sent" },
 ];
 
 const SECONDARY_TABS: { id: DraftStatusFilter; label: string }[] = [
+  { id: "SENT", label: "Sent" },
   { id: "ALL", label: "All Drafts" },
   { id: "MANUAL_REVIEW", label: "Needs Review" },
   { id: "REJECTED", label: "Rejected" },

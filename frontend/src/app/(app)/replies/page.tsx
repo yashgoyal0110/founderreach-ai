@@ -38,18 +38,19 @@ export default function RepliesPage() {
   const handleSync = async () => {
     setSyncing(true);
     try {
-      const res = await apiRequest<{ synced_integrations: number; new_replies: number; errors: string[] }>("/outreach/replies/sync", {
+      const res = await apiRequest<{ synced_integrations: number; new_replies: number; new_bounces?: number; errors: string[] }>("/outreach/replies/sync", {
         method: "POST",
       });
       await load();
       if (res.errors && res.errors.length > 0) {
         setToast({ id: Date.now(), tone: "error", title: "Sync Warning", message: res.errors.join(" | ") });
       } else {
+        const bounceNote = res.new_bounces ? ` · ${res.new_bounces} bounce${res.new_bounces === 1 ? "" : "s"} marked in Sent` : "";
         setToast({
           id: Date.now(),
           tone: "success",
           title: "Inbox Synced",
-          message: `Checked ${res.synced_integrations} connected mailbox(es) · ${res.new_replies} new repl${res.new_replies === 1 ? "y" : "ies"} found.`,
+          message: `Checked ${res.synced_integrations} connected mailbox(es) · ${res.new_replies} new repl${res.new_replies === 1 ? "y" : "ies"} found${bounceNote}.`,
         });
       }
     } catch (err) {

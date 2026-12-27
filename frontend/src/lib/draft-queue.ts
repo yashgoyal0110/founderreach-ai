@@ -1,6 +1,6 @@
 import type { EmailDraftItem } from "@/lib/types";
 
-export type DraftStatusFilter = "ALL" | "AWAITING_APPROVAL" | "NO_EMAIL" | "MANUAL_REVIEW" | "SENT" | "REJECTED";
+export type DraftStatusFilter = "ALL" | "AWAITING_APPROVAL" | "GUESSED" | "NO_EMAIL" | "MANUAL_REVIEW" | "SENT" | "REJECTED";
 export type DraftUniqueFilter = "ALL" | "UNIQUE_BOTH" | "UNIQUE_COMPANY" | "UNIQUE_PERSON";
 
 export function isMissingEmailDraft(d: EmailDraftItem): boolean {
@@ -8,30 +8,37 @@ export function isMissingEmailDraft(d: EmailDraftItem): boolean {
   return !d.contact_email || !d.contact_email.trim() || d.contact_email_status === "missing";
 }
 
+export function isGuessedEmailDraft(d: EmailDraftItem): boolean {
+  if (d.status === "SENT" || d.status === "REJECTED" || isMissingEmailDraft(d)) return false;
+  return d.contact_email_status === "unverified" || d.contact_email_status === "unknown";
+}
+
 export function getDraftBucket(d: EmailDraftItem): Exclude<DraftStatusFilter, "ALL"> {
   if (d.status === "SENT") return "SENT";
   if (d.status === "REJECTED") return "REJECTED";
   if (isMissingEmailDraft(d)) return "NO_EMAIL";
   if (d.status === "MANUAL_REVIEW") return "MANUAL_REVIEW";
+  if (isGuessedEmailDraft(d)) return "GUESSED";
   return "AWAITING_APPROVAL";
 }
 
 const BUCKET_PRIORITY: Record<string, number> = {
   AWAITING_APPROVAL: 0,
-  MANUAL_REVIEW: 1,
-  NO_EMAIL: 2,
-  SENT: 3,
-  REJECTED: 4,
+  GUESSED: 1,
+  MANUAL_REVIEW: 2,
+  NO_EMAIL: 3,
+  SENT: 4,
+  REJECTED: 5,
 };
 
 export function sortDraftsForQueue(drafts: EmailDraftItem[]): EmailDraftItem[] {
   return [...drafts].sort((a, b) => {
     const ba = getDraftBucket(a);
     const bb = getDraftBucket(b);
-    const pa = BUCKET_PRIORITY[ba] ?? 5;
-    const pb = BUCKET_PRIORITY[bb] ?? 5;
+    const pa = BUCKET_PRIORITY[ba] ?? 6;
+    const pb = BUCKET_PRIORITY[bb] ?? 6;
     if (pa !== pb) return pa - pb;
-    if (ba === "AWAITING_APPROVAL" || ba === "MANUAL_REVIEW" || ba === "NO_EMAIL") {
+    if (ba === "AWAITING_APPROVAL" || ba === "GUESSED" || ba === "MANUAL_REVIEW" || ba === "NO_EMAIL") {
       const ca = typeof a.conversion_score === "number" ? a.conversion_score : -1;
       const cb = typeof b.conversion_score === "number" ? b.conversion_score : -1;
       if (ca !== cb) return cb - ca;
@@ -96,6 +103,7 @@ export function countDraftStatuses(drafts: EmailDraftItem[]): Record<DraftStatus
   const counts: Record<DraftStatusFilter, number> = {
     ALL: drafts.length,
     AWAITING_APPROVAL: 0,
+    GUESSED: 0,
     NO_EMAIL: 0,
     MANUAL_REVIEW: 0,
     SENT: 0,

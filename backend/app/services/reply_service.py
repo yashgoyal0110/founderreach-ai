@@ -173,9 +173,10 @@ def record_reply_and_suppress_followups(
     return reply
 
 
-def sync_replies_for_integration(db: Session, integration: EmailIntegration) -> int:
+def sync_replies_for_integration(db: Session, integration: EmailIntegration, *, skip_bounce_scan: bool = False) -> int:
     # First sync any hard-bounce DSNs so bounced SentEmails are marked & suppressed immediately
-    sync_bounces_for_integration(db, integration)
+    if not skip_bounce_scan:
+        sync_bounces_for_integration(db, integration)
 
     sent_rows = db.execute(
         select(SentEmail).where(

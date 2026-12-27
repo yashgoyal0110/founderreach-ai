@@ -203,6 +203,21 @@ def test_bounce_autosuppression_ooo_triage_contact_switcher_and_proof_followup(c
     hard_dsn = b"From: mailer-daemon@googlemail.com\r\nSubject: Delivery Status Notification (Failure)\r\n\r\nFinal-Recipient: rfc822; cooper@spade.example.com\r\nStatus: 5.1.1 Address not found."
     bounced_set = extract_bounced_recipients_from_dsn(hard_dsn, {"cooper@spade.example.com"}, "deliverability@example.com")
     assert bounced_set == {"cooper@spade.example.com"}
+
+    # Base64-encoded MIME DSN with 550 5.4.1 diagnostic is also decoded and summarized
+    import base64
+    from app.services.bounce_service import extract_dsn_error_summary
+    b64_payload = base64.b64encode(
+        b"Your message to animesh@microagi.example.com was blocked.\r\n550 5.4.1 Recipient address rejected: Access denied."
+    ).decode()
+    b64_dsn = (
+        f"From: Mail Delivery Subsystem <mailer-daemon@googlemail.com>\r\n"
+        f"Subject: Delivery Status Notification (Failure)\r\n"
+        f"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+        f"{b64_payload}"
+    ).encode()
+    assert extract_bounced_recipients_from_dsn(b64_dsn, {"animesh@microagi.example.com"}, "deliverability@example.com") == {"animesh@microagi.example.com"}
+    assert "550 5.4.1" in extract_dsn_error_summary(b64_dsn)
     assert record_hard_bounce(db_session, workspace_id=wid, bounced_email="cooper@spade.example.com") >= 1
     db_session.commit()
 

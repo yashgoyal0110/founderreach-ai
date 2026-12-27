@@ -255,6 +255,16 @@ describe("Kestrel Frontend Core Flows", () => {
         audit_report: {}, regeneration_count: 0, status: "AWAITING_APPROVAL", created_at: "2026-12-25T16:00:00Z", updated_at: "2026-12-25T16:00:00Z",
         previously_sent_to_company: false, previously_sent_to_person: false,
       },
+      {
+        id: "d-guessed", campaign_id: "c1", company_id: "co-guess", contact_id: "ct-guess",
+        company_name: "GuessedPatternCo", company_website: "https://agility.example.com",
+        contact_name: "Peggy CEO", contact_role: "CEO", contact_email: "peggy@agility.example.com",
+        contact_email_status: "unverified", subject: "Guessed subj", body: "Hi Peggy,\n\nNote.\n\nBest,\nAlex",
+        word_count: 50, suggested_cta: "", personalization_evidence: [], candidate_evidence_refs: [], source_urls: [],
+        audit_passed: true, accuracy_score: 90, personalization_score: 90, relevance_score: 90, style_score: 90,
+        audit_report: {}, regeneration_count: 0, status: "AWAITING_APPROVAL", created_at: "2026-12-25T17:00:00Z", updated_at: "2026-12-25T17:00:00Z",
+        previously_sent_to_company: false, previously_sent_to_person: false,
+      },
     ];
 
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
@@ -270,8 +280,15 @@ describe("Kestrel Frontend Core Flows", () => {
     });
     expect(screen.queryByText("PreviouslyContactedCo")).not.toBeInTheDocument();
     expect(screen.queryByText("AlreadySentCo")).not.toBeInTheDocument();
-    // Missing-email draft is excluded from Awaiting and lives in the separate No Email bucket
     expect(screen.queryByText("StealthNoEmailCo")).not.toBeInTheDocument();
+    // Unverified guessed email is separated into Guessed bucket, keeping Awaiting strictly verified
+    expect(screen.queryByText("GuessedPatternCo")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Guessed/i }));
+    await waitFor(() => {
+      expect(screen.getAllByText("GuessedPatternCo").length).toBeGreaterThan(0);
+    });
+    expect(screen.getByText(/Guessed pattern address:/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /No Email/i }));
     await waitFor(() => {

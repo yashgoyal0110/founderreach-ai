@@ -14,6 +14,7 @@ from app.models.email_integration import EmailIntegration
 from app.models.job import BackgroundJob
 from app.models.research import Company
 from app.schemas.ai import BulkFollowupJobRequest, FollowupUpdateRequest, ManualFollowupRequest, ReplyRecordRequest, SuppressionCreateRequest
+from app.services.bounce_service import sync_bounces_for_integration
 from app.services.email_providers.base import EmailProviderError
 from app.services.followup_service import MAX_MANUAL_FOLLOWUPS, send_manual_followup_for_sent_email
 from app.services.reply_service import is_ooo_reply, record_reply_and_suppress_followups, sync_replies_for_integration
@@ -198,10 +199,12 @@ def sync_workspace_replies(ctx: AuthContext = Depends(get_auth_context), db: Ses
         )
     ).scalars().all()
     total_new = 0
+    total_bounces = 0
     errors: list[str] = []
     for integ in integrations:
         try:
-            total_new += sync_replies_for_integration(db, integ)
+            total_bounces += sync_bounces_for_integration(db, integ)
+            total_new += sync_replies_for_integration(db, integ, skip_bounce_scan=True)
             integ.last_error = None
             db.commit()
         except EmailProviderError as exc:
@@ -212,7 +215,7 @@ def sync_workspace_replies(ctx: AuthContext = Depends(get_auth_context), db: Ses
             if row:
                 row.last_error = str(exc)[:400]
                 db.commit()
-    return {"synced_integrations": len(integrations), "new_replies": total_new, "errors": errors}
+    return {"synced_integrations": len(integrations), "new_replies": total_new, "new_bounces": total_bounces, "errors": errors}
 
 
 @router.post("/replies", status_code=status.HTTP_201_CREATED)

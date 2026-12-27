@@ -23,9 +23,9 @@ celery_app.conf.update(
     task_reject_on_worker_lost=True,
     broker_transport_options={"visibility_timeout": 21600},
     beat_schedule={
-        "poll-inbox-replies-every-10m": {
+        "poll-inbox-replies-every-2m": {
             "task": "app.workers.tasks.poll_all_replies_task",
-            "schedule": 600.0,
+            "schedule": 120.0,
         },
         "recover-stalled-jobs-every-15m": {
             "task": "app.workers.tasks.recover_stalled_jobs_task",
