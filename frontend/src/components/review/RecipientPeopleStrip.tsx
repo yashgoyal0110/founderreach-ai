@@ -69,6 +69,7 @@ export function RecipientPeopleStrip({
   };
   const togglePerson = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
 
   return (
     <div className="space-y-2 pt-1">
@@ -202,5 +203,3 @@ export function RecipientPeopleStrip({
     </div>
   );
 }
-
-  };
