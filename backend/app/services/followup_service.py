@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import random
+import time
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -17,6 +19,7 @@ from app.services.audit_service import record_audit_log
 from app.services.email_enrichment import check_domain_has_mx
 from app.services.email_providers.base import EmailProviderError
 from app.services.email_providers.factory import get_email_provider_client
+from app.services.gmail_limits import check_mailbox_send_safety, is_offline_test_host, trip_smtp_quota_cooldown
 from app.services.reply_service import is_ooo_reply, sync_replies_for_integration
 from app.services.sending_service import SendingGuardError, _resolve_integration, count_sent_today, is_email_suppressed
 
@@ -212,12 +215,21 @@ def send_manual_followup_for_sent_email(
         raise SendingGuardError(f"Maximum {MAX_MANUAL_FOLLOWUPS} follow-ups already sent to {rec_low}.")
 
     campaign = db.get(Campaign, orig.campaign_id) if orig.campaign_id else None
-    daily_cap = min(actor_user.daily_send_limit, campaign.daily_limit) if campaign else actor_user.daily_send_limit
-    sent_today = count_sent_today(db, workspace_id, actor_user.id)
-    if sent_today >= daily_cap:
-        raise SendingGuardError(f"Daily sending limit reached ({sent_today}/{daily_cap}).")
-
     integration = _resolve_integration(db, workspace_id, orig.email_integration_id or (campaign.email_integration_id if campaign else None))
+    try:
+        check_mailbox_send_safety(
+            db,
+            workspace_id=workspace_id,
+            user_id=actor_user.id,
+            integration=integration,
+            user_daily_limit=actor_user.daily_send_limit,
+            campaign_daily_limit=campaign.daily_limit if campaign else None,
+            batch_size=1,
+            recipient_verification_status="verified",
+        )
+    except ValueError as exc:
+        raise SendingGuardError(str(exc)) from exc
+
     subject, body = build_manual_followup_content(db, orig=orig, campaign=campaign, actor_user=actor_user, next_step=next_step, custom_body=custom_body)
     now = datetime.now(timezone.utc)
     try:
@@ -226,6 +238,9 @@ def send_manual_followup_for_sent_email(
             subject=subject, body=body, thread_id=orig.provider_thread_id, in_reply_to_message_id=orig.provider_message_id,
         )
     except EmailProviderError as exc:
+        if exc.is_quota_error:
+            trip_smtp_quota_cooldown(integration.email_address)
+            integration.last_error = str(exc)[:400]
         raise SendingGuardError(str(exc)) from exc
 
     sent = SentEmail(
@@ -288,9 +303,23 @@ def execute_manual_bulk_followup_job(
             job = db.get(BackgroundJob, job_id) if job_id else None
             user = db.get(User, user_id) or user
 
+    has_real_smtp = any(
+        not is_offline_test_host(i.smtp_host)
+        for i in db.execute(
+            select(EmailIntegration).where(
+                EmailIntegration.workspace_id == workspace_id,
+                EmailIntegration.status == "connected",
+                EmailIntegration.deleted_at.is_(None),
+            )
+        ).scalars().all()
+    )
+
     sent_cnt, skip_cnt, total = 0, 0, len(sent_email_ids)
     logs = list(job.logs or []) if job else []
     for idx, sid in enumerate(sent_email_ids, start=1):
+        if sent_cnt > 0 and has_real_smtp:
+            # Human-paced 12-16s interval keeps sends <= 4-5/min so Gmail never flags rapid SMTP bursts
+            time.sleep(random.uniform(12.0, 16.0))
         try:
             fu = send_manual_followup_for_sent_email(db, sent_email_id=sid, workspace_id=workspace_id, actor_user=user)
             sent_cnt += 1
@@ -301,7 +330,8 @@ def execute_manual_bulk_followup_job(
             user = db.get(User, user_id) or user
             skip_cnt += 1
             msg = f"[{idx}/{total}] Skipped: {str(exc)[:140]}"
-            if "daily" in str(exc).lower() and "limit" in str(exc).lower():
+            low_err = str(exc).lower()
+            if any(k in low_err for k in ("limit reached", "pacing limit", "burst limit", "cooldown")):
                 logs.append({"ts": datetime.now(timezone.utc).isoformat(), "stage": "FOLLOWUP", "message": msg})
                 skip_cnt += max(0, total - idx)
                 break

@@ -9,6 +9,7 @@ from app.models.email_integration import EmailIntegration
 from app.services.bounce_service import sync_bounces_for_integration
 from app.services.email_providers.factory import get_email_provider_client
 from app.services.email_providers.smtp import SMTPProvider
+from app.services.gmail_limits import acquire_imap_sync_slot, is_offline_test_host, release_imap_sync_slot
 from app.services.sending_service import is_email_suppressed
 
 OPT_OUT_KEYWORDS = (
@@ -173,10 +174,25 @@ def record_reply_and_suppress_followups(
     return reply
 
 
-def sync_replies_for_integration(db: Session, integration: EmailIntegration, *, skip_bounce_scan: bool = False) -> int:
-    # First sync any hard-bounce DSNs so bounced SentEmails are marked & suppressed immediately
-    if not skip_bounce_scan:
-        sync_bounces_for_integration(db, integration)
+def sync_replies_for_integration(
+    db: Session, integration: EmailIntegration, *, skip_bounce_scan: bool = False, manual: bool = False,
+) -> int:
+    use_slot = integration.provider == "smtp" and not is_offline_test_host(integration.smtp_host) and not skip_bounce_scan
+    slot_token = ""
+    if use_slot:
+        ok, slot_token = acquire_imap_sync_slot(integration.email_address, manual=manual)
+        if not ok:
+            return 0
+    try:
+        if not skip_bounce_scan:
+            sync_bounces_for_integration(db, integration)
+        return _sync_replies_inner(db, integration)
+    finally:
+        if slot_token:
+            release_imap_sync_slot(integration.email_address, slot_token)
+
+
+def _sync_replies_inner(db: Session, integration: EmailIntegration) -> int:
 
     sent_rows = db.execute(
         select(SentEmail).where(

@@ -278,4 +278,67 @@ def test_send_draft_to_multiple_contacts_with_personalized_greetings_and_unique_
     assert client.get("/api/v1/analytics/overview", headers=hdr).json()["emails_sent"] == 3
 
 
+def test_gmail_official_safety_limits_rolling_24h_bounce_guard_and_imap_cooldown(client, db_session):
+    from app.services.gmail_limits import (
+        SAFE_PERSONAL_GMAIL_24H_CAP,
+        SAFE_WORKSPACE_GMAIL_24H_CAP,
+        acquire_imap_sync_slot,
+        effective_mailbox_24h_cap,
+        release_imap_sync_slot,
+    )
+
+    reg = register_user(client, "gmaillimit@example.com", full_name="Safe Sender")
+    hdr = auth_headers(reg["access_token"])
+    uid, wid = reg["user"]["id"], reg["user"]["workspace_id"]
+    integ, camp, comp, contact, draft = _seed(db_session, uid, wid, recipient="guess@target.example.com", sender="founder@gmail.com")
+    integ.smtp_host = "smtp.gmail.com"
+    camp.daily_limit = 100
+    reg_user_obj = db_session.get(type(integ).__mro__[0], uid) if False else None
+    contact.email_verification_status = "unverified"
+    db_session.commit()
+
+    # 1. Personal @gmail.com is capped at 45/rolling-24h even if user/campaign asks for 100; Workspace custom domain caps at 80
+    assert effective_mailbox_24h_cap(integ, 100, 100) == SAFE_PERSONAL_GMAIL_24H_CAP
+    ws_integ = EmailIntegration(workspace_id=wid, user_id=uid, provider="smtp", email_address="me@company.edu.in", smtp_host="smtp.gmail.com")
+    assert effective_mailbox_24h_cap(ws_integ, 100, 100) == SAFE_WORKSPACE_GMAIL_24H_CAP
+
+    # 2. Seed 5 hard bounces in the last 24h ( spaced >2m ago so per-minute burst cap doesn't fire first ) -> blocks unverified guess!
+    past_ts = datetime.now(timezone.utc) - timedelta(hours=3)
+    for i in range(5):
+        db_session.add(SentEmail(
+            workspace_id=wid, user_id=uid, campaign_id=camp.id, email_integration_id=integ.id,
+            sender_email="founder@gmail.com", recipient_email=f"bounced{i}@bad.example.com",
+            subject="Hi", body="Body", sequence_step=0, idempotency_key=f"bg-{i}",
+            provider="smtp", delivery_status="bounced", sent_at=past_ts,
+        ))
+    db_session.commit()
+
+    client.post(f"/api/v1/drafts/{draft.id}/approve", headers=hdr)
+    blocked = client.post(f"/api/v1/drafts/{draft.id}/send", headers=hdr)
+    assert blocked.status_code == 400
+    assert "bounce protection active" in blocked.json()["detail"].lower()
+
+    # Verified recipient is still allowed when bounce protection blocks unverified guesses
+    contact.email_verification_status = "verified"
+    db_session.commit()
+    fake = MagicMock()
+    fake.send_email.return_value = SendEmailResult(provider_message_id="m-safe", provider_thread_id="t-safe")
+    with patch("app.services.sending_service.get_email_provider_client", return_value=fake):
+        ok_send = client.post(f"/api/v1/drafts/{draft.id}/send", headers=hdr)
+    assert ok_send.status_code == 200
+
+    # 3. Mailbox health endpoint reports rolling 24h usage (including bounces) and safe caps
+    mh = client.get("/api/v1/outreach/mailbox-health", headers=hdr)
+    assert mh.status_code == 200
+    assert mh.json()[0]["bounced_24h"] == 5 and mh.json()[0]["used_24h"] == 6
+
+    # 4. IMAP sync slot enforces single connection + cooldown
+    ok1, tok1 = acquire_imap_sync_slot("founder@gmail.com", manual=False)
+    assert ok1 is True
+    ok2, _ = acquire_imap_sync_slot("founder@gmail.com", manual=False)
+    assert ok2 is False
+    release_imap_sync_slot("founder@gmail.com", tok1)
+
+
+
 

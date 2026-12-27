@@ -20,6 +20,7 @@ from app.services.audit_service import record_audit_log
 from app.services.email_enrichment import check_domain_has_mx
 from app.services.email_providers.base import EmailProviderError
 from app.services.email_providers.factory import get_email_provider_client
+from app.services.gmail_limits import check_mailbox_send_safety, trip_smtp_quota_cooldown
 
 
 class SendingGuardError(RuntimeError):
@@ -37,14 +38,15 @@ def is_email_suppressed(db: Session, workspace_id: str, email: str) -> bool:
 
 
 def count_sent_today(db: Session, workspace_id: str, user_id: str) -> int:
-    start_of_day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    # Rolling 24-hour window (matching Gmail's rolling 24h reset) including both delivered and bounced sends
+    rolling_24h = datetime.now(timezone.utc) - timedelta(hours=24)
     return int(
         db.execute(
             select(func.count(SentEmail.id)).where(
                 SentEmail.workspace_id == workspace_id,
                 SentEmail.user_id == user_id,
-                SentEmail.delivery_status == "sent",
-                SentEmail.sent_at >= start_of_day,
+                SentEmail.delivery_status.in_(["sent", "bounced"]),
+                SentEmail.sent_at >= rolling_24h,
             )
         ).scalar()
         or 0
@@ -174,12 +176,20 @@ def send_approved_draft(
     if dup is not None:
         raise SendingGuardError(f"Duplicate send prevented: email already sent to {recipient} in this campaign.")
 
-    sent_today = count_sent_today(db, draft.workspace_id, actor_user.id)
-    limit = min(actor_user.daily_send_limit, campaign.daily_limit)
-    if sent_today >= limit:
-        raise SendingGuardError(f"Daily outreach limit reached ({sent_today}/{limit}).")
-
     integration = _resolve_integration(db, draft.workspace_id, campaign.email_integration_id)
+    try:
+        check_mailbox_send_safety(
+            db,
+            workspace_id=draft.workspace_id,
+            user_id=actor_user.id,
+            integration=integration,
+            user_daily_limit=actor_user.daily_send_limit,
+            campaign_daily_limit=campaign.daily_limit,
+            batch_size=1,
+            recipient_verification_status=contact.email_verification_status,
+        )
+    except ValueError as exc:
+        raise SendingGuardError(str(exc)) from exc
     if campaign.include_resume_link and campaign.resume_link_url:
         updated_body = ensure_resume_tracking_in_body(draft.body, campaign.resume_link_url, extra_params=campaign.resume_link_params)
         if updated_body != draft.body:
@@ -219,6 +229,9 @@ def send_approved_draft(
         if exc.is_auth_error:
             integration.status = "expired"
             integration.last_error = str(exc)
+        elif exc.is_quota_error:
+            trip_smtp_quota_cooldown(integration.email_address)
+            integration.last_error = str(exc)[:400]
         db.add(
             SentEmail(
                 workspace_id=draft.workspace_id, user_id=actor_user.id, campaign_id=draft.campaign_id,

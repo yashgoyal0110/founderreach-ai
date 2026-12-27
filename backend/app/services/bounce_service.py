@@ -149,7 +149,8 @@ def sync_bounces_for_integration(db: Session, integration: EmailIntegration) -> 
             nums = (data[0].split()[-60:]) if (st == "OK" and data and data[0]) else []
             for i in range(0, len(nums), 25):
                 chunk = nums[i : i + 25]
-                _, items = imap.fetch(b",".join(chunk), "(BODY.PEEK[])")
+                # Cap DSN download to first 16 KB (all 5xx diagnostic & Final-Recipient headers live in first 4-8 KB)
+                _, items = imap.fetch(b",".join(chunk), "(BODY.PEEK[]<0.16384>)")
                 for entry in items or []:
                     if isinstance(entry, tuple) and len(entry) >= 2 and isinstance(entry[1], (bytes, bytearray)):
                         rb = bytes(entry[1])

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -22,10 +23,10 @@ from app.services.campaign_engine import serialize_campaign_config
 from app.services.email_enrichment import check_domain_has_mx
 from app.services.email_providers.base import EmailProviderError
 from app.services.email_providers.factory import get_email_provider_client
+from app.services.gmail_limits import check_mailbox_send_safety, is_offline_test_host, trip_smtp_quota_cooldown
 from app.services.sending_service import (
     SendingGuardError,
     _resolve_integration,
-    count_sent_today,
     is_email_suppressed,
     schedule_followups_for_sent_email,
 )
@@ -180,12 +181,21 @@ def send_draft_to_multiple_contacts(
         reasons = ", ".join(f"{s['contact_name']} ({s['reason']})" for s in skipped) or "no valid recipients"
         raise SendingGuardError(f"Cannot send: {reasons}.")
 
-    sent_today = count_sent_today(db, draft.workspace_id, actor_user.id)
-    limit = min(actor_user.daily_send_limit, campaign.daily_limit)
-    if sent_today + len(eligible) > limit:
-        raise SendingGuardError(f"Daily outreach limit would be exceeded ({sent_today}/{limit} used; selected {len(eligible)}).")
-
     integration = _resolve_integration(db, draft.workspace_id, campaign.email_integration_id)
+    worst_ver = "unverified" if any(ct.email_verification_status != "verified" for ct, _ in eligible) else "verified"
+    try:
+        check_mailbox_send_safety(
+            db,
+            workspace_id=draft.workspace_id,
+            user_id=actor_user.id,
+            integration=integration,
+            user_daily_limit=actor_user.daily_send_limit,
+            campaign_daily_limit=campaign.daily_limit,
+            batch_size=len(eligible),
+            recipient_verification_status=worst_ver,
+        )
+    except ValueError as exc:
+        raise SendingGuardError(str(exc)) from exc
     provider = get_email_provider_client(db, integration)
 
     base_subject = (override_subject or draft.subject).strip()
@@ -205,6 +215,8 @@ def send_draft_to_multiple_contacts(
     errors: list[str] = []
 
     for idx, (ct, recipient) in enumerate(eligible):
+        if idx > 0 and not is_offline_test_host(integration.smtp_host):
+            time.sleep(2.5)
         person_subj, person_body = _build_personalized_copy_for_recipient(
             db, idx=idx, ct=ct, recipient=recipient, draft=draft, campaign=campaign,
             company_name=company_name, base_subject=base_subject, base_body=base_body,
@@ -236,6 +248,11 @@ def send_draft_to_multiple_contacts(
         except EmailProviderError as exc:
             if exc.is_auth_error:
                 integration.status, integration.last_error = "expired", str(exc)
+            elif exc.is_quota_error:
+                trip_smtp_quota_cooldown(integration.email_address)
+                integration.last_error = str(exc)[:400]
+                errors.append(f"{ct.full_name} ({recipient}): {str(exc)[:140]}")
+                break
             errors.append(f"{ct.full_name} ({recipient}): {str(exc)[:140]}")
 
     if not sent_results:

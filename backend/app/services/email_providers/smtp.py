@@ -19,6 +19,12 @@ from app.services.email_providers.base import (
     SendEmailResult,
 )
 
+GMAIL_QUOTA_OR_THROTTLE_MARKERS = (
+    "5.4.5", "4.7.0", "5.7.28", "daily user sending quota",
+    "try again later", "too many login attempts", "unusual rate of unsolicited",
+    "temporarily rejected", "exceeded",
+)
+
 CONSUMER_DOMAINS = {
     "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com",
     "yahoo.com", "icloud.com", "me.com", "proton.me", "protonmail.com", "aol.com",
@@ -163,9 +169,19 @@ class SMTPProvider(BaseEmailProvider):
                 server.sendmail(sender_email, [recipient_email], msg.as_string())
             return SendEmailResult(provider_message_id=msg_id, provider_thread_id=thread_id or msg_id)
         except smtplib.SMTPAuthenticationError as exc:
+            msg_low = str(exc).lower()
+            if "4.7.0" in msg_low or "too many login attempts" in msg_low or getattr(exc, "smtp_code", 0) == 454:
+                raise EmailProviderError(f"SMTP temporary login rate limit: {str(exc)[:180]}", is_quota_error=True) from exc
             raise EmailProviderError("SMTP authentication failed", is_auth_error=True) from exc
+        except smtplib.SMTPResponseException as exc:
+            err_txt = f"{exc.smtp_code} {(exc.smtp_error or b'').decode('utf-8', errors='ignore')}".strip()
+            low = err_txt.lower()
+            is_quota = exc.smtp_code in (421, 450, 451, 452, 454) or any(m in low for m in GMAIL_QUOTA_OR_THROTTLE_MARKERS)
+            raise EmailProviderError(f"SMTP send failed: {err_txt[:200]}", is_quota_error=is_quota) from exc
         except Exception as exc:
-            raise EmailProviderError(f"SMTP send failed: {str(exc)[:200]}") from exc
+            low = str(exc).lower()
+            is_quota = any(m in low for m in GMAIL_QUOTA_OR_THROTTLE_MARKERS)
+            raise EmailProviderError(f"SMTP send failed: {str(exc)[:200]}", is_quota_error=is_quota) from exc
 
     def create_draft(self, *, sender_email: str, recipient_email: str, subject: str, body: str) -> str:
         return f"smtp-local-draft-{uuid.uuid4().hex}"
@@ -267,7 +283,8 @@ class SMTPProvider(BaseEmailProvider):
                             matched_by_num.append((num_token, hdr_msg, matched_thread, sender_low, subj, recv_dt))
 
                 for num, hdr_msg, matched_thread, sender_low, subj, recv_dt in matched_by_num:
-                    _, full_data = imap.fetch(num, "(BODY.PEEK[])")
+                    # Cap body download at 32 KB to stay well under Gmail's 2,500 MB/day IMAP bandwidth limit
+                    _, full_data = imap.fetch(num, "(BODY.PEEK[]<0.32768>)")
                     if not full_data or not isinstance(full_data[0], tuple):
                         continue
                     full_msg = message_from_bytes(full_data[0][1])

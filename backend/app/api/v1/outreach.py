@@ -17,6 +17,15 @@ from app.schemas.ai import BulkFollowupJobRequest, FollowupUpdateRequest, Manual
 from app.services.bounce_service import sync_bounces_for_integration
 from app.services.email_providers.base import EmailProviderError
 from app.services.followup_service import MAX_MANUAL_FOLLOWUPS, send_manual_followup_for_sent_email
+from app.services.gmail_limits import (
+    SAFE_HOURLY_SEND_CAP,
+    SAFE_PER_MINUTE_SEND_CAP,
+    acquire_imap_sync_slot,
+    count_mailbox_attempts_in_window,
+    effective_mailbox_24h_cap,
+    is_offline_test_host,
+    release_imap_sync_slot,
+)
 from app.services.reply_service import is_ooo_reply, record_reply_and_suppress_followups, sync_replies_for_integration
 from app.services.sending_service import SendingGuardError
 from app.workers.tasks import run_manual_bulk_followups_task
@@ -189,8 +198,47 @@ def list_replies(campaign_id: str | None = Query(default=None), ctx: AuthContext
     ]
 
 
+@router.get("/mailbox-health")
+def get_mailbox_health(ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    from app.core.rate_limit import rate_limiter
+
+    integrations = db.execute(
+        select(EmailIntegration).where(
+            EmailIntegration.workspace_id == ctx.workspace.id,
+            EmailIntegration.status == "connected",
+            EmailIntegration.deleted_at.is_(None),
+        )
+    ).scalars().all()
+    out = []
+    for integ in integrations:
+        cap_24h = effective_mailbox_24h_cap(integ, ctx.user.daily_send_limit, None)
+        used_24h, bounced_24h = count_mailbox_attempts_in_window(
+            db, workspace_id=ctx.workspace.id, sender_email=integ.email_address, user_id=ctx.user.id, window=timedelta(hours=24),
+        )
+        used_1h, _ = count_mailbox_attempts_in_window(
+            db, workspace_id=ctx.workspace.id, sender_email=integ.email_address, window=timedelta(hours=1),
+        )
+        in_cooldown = rate_limiter.is_locked(f"smtp_quota_cd:{integ.email_address.strip().lower()}")
+        out.append({
+            "email_address": integ.email_address,
+            "provider": integ.provider,
+            "used_24h": used_24h,
+            "cap_24h": cap_24h,
+            "bounced_24h": bounced_24h,
+            "used_1h": used_1h,
+            "cap_1h": SAFE_HOURLY_SEND_CAP,
+            "cap_1m": SAFE_PER_MINUTE_SEND_CAP,
+            "in_quota_cooldown": in_cooldown,
+        })
+    return out
+
+
 @router.post("/replies/sync")
-def sync_workspace_replies(ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+def sync_workspace_replies(
+    auto: bool = Query(default=False),
+    ctx: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
     integrations = db.execute(
         select(EmailIntegration).where(
             EmailIntegration.workspace_id == ctx.workspace.id,
@@ -200,8 +248,15 @@ def sync_workspace_replies(ctx: AuthContext = Depends(get_auth_context), db: Ses
     ).scalars().all()
     total_new = 0
     total_bounces = 0
+    skipped_cooldown = 0
     errors: list[str] = []
     for integ in integrations:
+        slot_token = ""
+        if integ.provider == "smtp" and not is_offline_test_host(integ.smtp_host):
+            ok, slot_token = acquire_imap_sync_slot(integ.email_address, manual=not auto)
+            if not ok:
+                skipped_cooldown += 1
+                continue
         try:
             total_bounces += sync_bounces_for_integration(db, integ)
             total_new += sync_replies_for_integration(db, integ, skip_bounce_scan=True)
@@ -215,7 +270,16 @@ def sync_workspace_replies(ctx: AuthContext = Depends(get_auth_context), db: Ses
             if row:
                 row.last_error = str(exc)[:400]
                 db.commit()
-    return {"synced_integrations": len(integrations), "new_replies": total_new, "new_bounces": total_bounces, "errors": errors}
+        finally:
+            if slot_token:
+                release_imap_sync_slot(integ.email_address, slot_token)
+    return {
+        "synced_integrations": len(integrations) - skipped_cooldown,
+        "skipped_cooldown": skipped_cooldown,
+        "new_replies": total_new,
+        "new_bounces": total_bounces,
+        "errors": errors,
+    }
 
 
 @router.post("/replies", status_code=status.HTTP_201_CREATED)

@@ -11,6 +11,9 @@ export default function SentEmailsPage() {
   const [sent, setSent] = useState<SentItem[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [jobs, setJobs] = useState<FollowupJobRow[]>([]);
+  const [mailboxHealth, setMailboxHealth] = useState<Array<{
+    email_address: string; used_24h: number; cap_24h: number; bounced_24h: number; used_1h: number; cap_1h: number; in_quota_cooldown: boolean;
+  }>>([]);
   const [loading, setLoading] = useState(true);
   const [campaignId, setCampaignId] = useState("");
   const [minDays, setMinDays] = useState(0);
@@ -24,28 +27,41 @@ export default function SentEmailsPage() {
 
   const load = useCallback(async () => {
     const qs = campaignId ? `?campaign_id=${encodeURIComponent(campaignId)}` : "";
-    const [s, j, cs] = await Promise.all([
+    const [s, j, cs, mh] = await Promise.all([
       apiRequest<SentItem[]>(`/outreach/sent${qs}`),
       apiRequest<FollowupJobRow[]>("/outreach/followups/jobs").catch(() => []),
       apiRequest<Campaign[]>("/campaigns").catch(() => []),
+      apiRequest<Array<{
+        email_address: string; used_24h: number; cap_24h: number; bounced_24h: number; used_1h: number; cap_1h: number; in_quota_cooldown: boolean;
+      }>>("/outreach/mailbox-health").catch(() => []),
     ]);
-    setSent(s); setJobs(j); setCampaigns(cs);
+    setSent(s); setJobs(j); setCampaigns(cs); setMailboxHealth(mh);
   }, [campaignId]);
 
   const syncBouncesAndReload = useCallback(async (showFeedback = false) => {
     setSyncingInbox(true);
     try {
-      const res = await apiRequest<{ new_replies: number; new_bounces?: number }>("/outreach/replies/sync", { method: "POST" });
+      const qs = showFeedback ? "" : "?auto=true";
+      const res = await apiRequest<{ new_replies: number; new_bounces?: number; skipped_cooldown?: number }>(`/outreach/replies/sync${qs}`, { method: "POST" });
       await load();
       if (showFeedback) {
-        const b = res.new_bounces || 0;
-        const r = res.new_replies || 0;
-        setToast({
-          id: Date.now(),
-          tone: "success",
-          title: "Inbox Synced",
-          message: `Detected ${b} new bounce${b === 1 ? "" : "s"} and ${r} new repl${r === 1 ? "y" : "ies"}.`,
-        });
+        if (res.skipped_cooldown && (res.new_bounces || 0) === 0 && (res.new_replies || 0) === 0) {
+          setToast({
+            id: Date.now(),
+            tone: "success",
+            title: "Gmail Rate-Protected",
+            message: "Mailbox was synced moments ago — using fresh cached status to protect Gmail IMAP limits.",
+          });
+        } else {
+          const b = res.new_bounces || 0;
+          const r = res.new_replies || 0;
+          setToast({
+            id: Date.now(),
+            tone: "success",
+            title: "Inbox Synced",
+            message: `Detected ${b} new bounce${b === 1 ? "" : "s"} and ${r} new repl${r === 1 ? "y" : "ies"}.`,
+          });
+        }
       }
     } catch {
       await load().catch(() => {});
@@ -148,6 +164,29 @@ export default function SentEmailsPage() {
           <span><strong className="text-primary">{eligibleItems.length}</strong> Eligible</span>
         </div>
       </div>
+
+      {mailboxHealth.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {mailboxHealth.map((m) => (
+            <div
+              key={m.email_address}
+              className={`inline-flex flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5 tabular-nums ${
+                m.in_quota_cooldown
+                  ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                  : "border-border/80 bg-card text-muted-foreground"
+              }`}
+            >
+              <span className="font-medium text-foreground">{m.email_address}</span>
+              <span>· 24h: <strong className="text-foreground">{m.used_24h}/{m.cap_24h}</strong></span>
+              <span>· 1h: <strong className="text-foreground">{m.used_1h}/{m.cap_1h}</strong></span>
+              {m.bounced_24h > 0 && (
+                <span className="text-amber-700 dark:text-amber-400">· {m.bounced_24h} bounced (24h)</span>
+              )}
+              {m.in_quota_cooldown && <span className="font-semibold">· Cooldown active</span>}
+            </div>
+          ))}
+        </div>
+      )}
 
       <BulkFollowupJobCard
         campaigns={campaigns} campaignId={campaignId} setCampaignId={setCampaignId}
