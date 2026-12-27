@@ -12,8 +12,9 @@ class CampaignConfigSchema(BaseModel):
     company_stages: list[str] = Field(default_factory=list)
     target_contacts: list[str] = Field(
         default_factory=lambda: [
-            "CTO", "VP Engineering", "Head of Engineering", "Head of AI",
-            "Engineering Manager", "Founding Engineer", "Founder",
+            "CTO", "CEO", "Founder", "VP Engineering", "Head of Engineering",
+            "Head of AI", "Engineering Manager", "Founding Engineer",
+            "Hiring Manager", "Talent Acquisition",
         ]
     )
     employment_types: list[str] = Field(default_factory=list)

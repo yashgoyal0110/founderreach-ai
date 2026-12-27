@@ -18,8 +18,9 @@ from app.services.gemini_service import gemini_service
 
 EMAIL_PATTERN = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 DEFAULT_TECHNICAL_TARGETS = [
-    "CTO", "VP Engineering", "Head of Engineering", "Head of AI",
-    "Engineering Manager", "Founding Engineer", "Founder",
+    "CTO", "CEO", "Founder", "VP Engineering", "Head of Engineering", "Head of AI",
+    "Engineering Manager", "Founding Engineer", "Hiring Manager",
+    "Technical Recruiter", "Talent Acquisition", "Head of People",
 ]
 
 
@@ -34,18 +35,22 @@ def identify_decision_makers(
     user_id: str,
     campaign_id: str,
 ) -> tuple[ContactDiscoveryOutputSchema, list[dict[str, str]]]:
-    """Agent 3: Finds diverse operational technical & hiring leaders (CTOs, VP/Head of Eng, EMs, Founding Engs, Founders)."""
+    """Agent 3: Finds Founders/CTO/CEO/Eng leaders PLUS Hiring Managers / Talent Acquisition / HR when available."""
     system_instruction = (
-        "You are the Technical Decision-Maker & Founder Identification Agent.\n"
+        "You are the Technical Decision-Maker, Founder & Hiring Contact Identification Agent.\n"
         "NON-NEGOTIABLE RULES:\n"
-        "1. Identify 2 to 3 diverse, currently active OPERATIONAL decision-makers at the exact company — prioritizing "
-        "technical & hiring leaders (CTO, VP/Head of Engineering, Head of AI, Engineering Manager, Founding/Lead Engineer) "
-        "alongside technical Founders/CEO.\n"
-        "2. EXCLUDE non-operational governance or external roles: Board Chair, Board Member, Advisor, Investor, Professor, Visiting Scholar.\n"
-        "3. Never assume someone works at this company based on a similar name; verify exact company association.\n"
-        "4. Every contact must include at least one public source_url in evidence.\n"
-        "5. NEVER return stale academic (.edu/.ac.uk), ex-employer, or generic customer support (info@/hello@/contact@/help@) emails.\n"
-        "6. NEVER guess email addresses from name patterns and mark them as 'verified'. Only set email_verification_status='verified' "
+        "1. CORE FOUNDERS & ENGINEERING LEADERS (DO NOT REDUCE): Always identify 2 to 3 currently active founders and "
+        "technical leaders at the exact company (Founder, Co-Founder, CEO, CTO, VP/Head of Engineering, Head of AI, "
+        "Engineering Manager, Founding/Lead Engineer).\n"
+        "2. ADDITIVE HIRING / TALENT / HR CONTACTS (WHEN AVAILABLE — NEVER FORCE): In addition to the founders/CTO/CEO above, "
+        "check if the company publicly has a verifiable Hiring Manager, Technical Recruiter, Talent Acquisition specialist/lead, "
+        "Head of Talent, or People/HR contact. If they exist, include 1 to 2 of them as extra contacts (up to 5 total contacts). "
+        "If the startup is small and has no dedicated hiring/talent/HR person, do NOT force or invent one.\n"
+        "3. EXCLUDE non-operational governance or external roles: Board Chair, Board Member, Advisor, Investor, Professor, Visiting Scholar.\n"
+        "4. Never assume someone works at this company based on a similar name; verify exact company association.\n"
+        "5. Every contact must include at least one public source_url in evidence.\n"
+        "6. NEVER return stale academic (.edu/.ac.uk), ex-employer, or generic customer support (info@/hello@/contact@/help@) emails.\n"
+        "7. NEVER guess email addresses from name patterns and mark them as 'verified'. Only set email_verification_status='verified' "
         "if an explicit public email on the company's own domain appears on an official source URL; otherwise set email='' and email_verification_status='missing'."
     )
     site_emails = scrape_public_emails_from_site(company_website)
@@ -54,13 +59,15 @@ def identify_decision_makers(
         if site_emails
         else ""
     )
-    effective_targets = target_contacts or DEFAULT_TECHNICAL_TARGETS
+    base_targets = list(target_contacts or DEFAULT_TECHNICAL_TARGETS)
+    additive_hiring_roles = ["Hiring Manager", "Technical Recruiter", "Talent Acquisition", "HR / People"]
+    effective_targets = base_targets + [r for r in additive_hiring_roles if r.lower() not in {t.lower() for t in base_targets}]
     user_prompt = (
         f"Company: {company_name}\nWebsite: {company_website}\n"
         f"Target Contact Roles: {json.dumps(effective_targets)}\n"
         f"{scraped_note}"
         f"Known Company Context:\n{company_research_summary[:3000]}\n"
-        "Find up to 3 relevant operational decision-makers (prioritizing CTO / VP or Head of Engineering / Head of AI / Engineering Manager / Founding Engineer / Founder) with verifiable evidence."
+        "Find 2 to 3 Founders / CTO / CEO / Engineering Leaders, PLUS 1 to 2 Hiring Managers / Talent Acquisition / Technical Recruiters / HR contacts if any publicly exist at this company (up to 5 verifiable contacts total)."
     )
 
     result, grounding_sources = gemini_service.generate_structured(
@@ -78,9 +85,9 @@ def identify_decision_makers(
         temperature=0.1,
     )
 
-    # Filter out pure non-operational governance roles (e.g. Board Chair / Advisor / Professor) if operational contacts exist
+    # Filter out pure non-operational governance roles while preserving Founders/CTO/CEO + additive Hiring/Talent/HR (up to 5)
     operational = [c for c in result.contacts if not is_non_operational_role(c.role_title)]
-    candidates = (operational or result.contacts)[:3]
+    candidates = (operational or result.contacts)[:5]
 
     # Deterministic domain/MX safeguard + multi-stage email enrichment for missing/rejected emails
     for contact in candidates:

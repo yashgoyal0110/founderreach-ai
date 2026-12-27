@@ -34,7 +34,7 @@ def interpret_campaign_prompt(
         "custom_instructions, and exclusion_criteria strictly from what the user requested.\n"
         "2. Do NOT silently invent preferences the user did not mention. Use empty lists or sensible defaults "
         "(daily_outreach_limit=20, email_tone='professional', email_length='concise', "
-        "target_contacts=['CTO','VP Engineering','Head of Engineering','Head of AI','Engineering Manager','Founding Engineer','Founder'] if unspecified).\n"
+        "target_contacts=['CTO','CEO','Founder','VP Engineering','Head of Engineering','Head of AI','Engineering Manager','Founding Engineer','Hiring Manager','Talent Acquisition'] if unspecified).\n"
         "3. Set needs_clarification=true ONLY if a missing detail materially prevents executing discovery (e.g., prompt is completely vague with no industry, role, or target).\n"
         "4. Generate a concise, clear suggested_name for the campaign."
     )

@@ -233,6 +233,16 @@ describe("Kestrel Frontend Core Flows", () => {
         audit_report: {}, regeneration_count: 0, status: "AWAITING_APPROVAL", created_at: "2026-12-25T13:00:00Z", updated_at: "2026-12-25T13:00:00Z",
         previously_sent_to_company: false, previously_sent_to_person: false,
       },
+      {
+        id: "d-no-email", campaign_id: "c1", company_id: "co-missing", contact_id: "ct-missing",
+        company_name: "StealthNoEmailCo", company_website: "https://stealth.example.com",
+        contact_name: "Stealth Founder", contact_role: "Founder", contact_email: null,
+        contact_email_status: "missing", subject: "Stealth subj", body: "Hi Stealth,\n\nNote.\n\nBest,\nAlex",
+        word_count: 50, suggested_cta: "", personalization_evidence: [], candidate_evidence_refs: [], source_urls: [],
+        audit_passed: true, accuracy_score: 90, personalization_score: 90, relevance_score: 90, style_score: 90,
+        audit_report: {}, regeneration_count: 0, status: "AWAITING_APPROVAL", created_at: "2026-12-25T16:00:00Z", updated_at: "2026-12-25T16:00:00Z",
+        previously_sent_to_company: false, previously_sent_to_person: false,
+      },
     ];
 
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
@@ -248,6 +258,14 @@ describe("Kestrel Frontend Core Flows", () => {
     });
     expect(screen.queryByText("PreviouslyContactedCo")).not.toBeInTheDocument();
     expect(screen.queryByText("AlreadySentCo")).not.toBeInTheDocument();
+    // Missing-email draft is excluded from Awaiting and lives in the separate No Email bucket
+    expect(screen.queryByText("StealthNoEmailCo")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /No Email/i }));
+    await waitFor(() => {
+      expect(screen.getAllByText("StealthNoEmailCo").length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByText("FreshUniqueAI")).not.toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 });

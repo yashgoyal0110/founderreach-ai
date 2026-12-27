@@ -7,6 +7,7 @@ import {
   countDraftStatuses,
   countUniqueDrafts,
   filterAndSortDrafts,
+  getDraftBucket,
   sortDraftsForQueue,
   type DraftStatusFilter,
   type DraftUniqueFilter,
@@ -137,21 +138,24 @@ export default function EmailReviewPage() {
 
   const selected = visibleDrafts.find((d) => d.id === selectedId) || null;
 
-  const statusDot = (status: string) => {
-    if (status === "AWAITING_APPROVAL") return "bg-amber-500";
-    if (status === "SENT") return "bg-emerald-500";
-    if (status === "REJECTED") return "bg-rose-400";
-    if (status === "MANUAL_REVIEW") return "bg-orange-500";
+  const bucketDot = (d: EmailDraftItem) => {
+    const b = getDraftBucket(d);
+    if (b === "AWAITING_APPROVAL") return "bg-amber-500";
+    if (b === "NO_EMAIL") return "bg-slate-400";
+    if (b === "SENT") return "bg-emerald-500";
+    if (b === "REJECTED") return "bg-rose-400";
+    if (b === "MANUAL_REVIEW") return "bg-orange-500";
     return "bg-primary";
   };
 
-  const statusLabel = (status: string) => {
-    if (status === "AWAITING_APPROVAL") return "Awaiting";
-    if (status === "MANUAL_REVIEW") return "Review";
-    if (status === "SENT") return "Sent";
-    if (status === "REJECTED") return "Rejected";
-    if (status === "APPROVED") return "Approved";
-    return status.toLowerCase();
+  const bucketLabel = (d: EmailDraftItem) => {
+    const b = getDraftBucket(d);
+    if (b === "AWAITING_APPROVAL") return "Awaiting";
+    if (b === "NO_EMAIL") return "No Email";
+    if (b === "MANUAL_REVIEW") return "Review";
+    if (b === "SENT") return "Sent";
+    if (b === "REJECTED") return "Rejected";
+    return d.status.toLowerCase();
   };
 
   return (
@@ -159,7 +163,7 @@ export default function EmailReviewPage() {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Email Review</h1>
-          <p className="text-xs text-muted-foreground">Review, edit, and send personalized founder outreach.</p>
+          <p className="text-xs text-muted-foreground">Review, edit, and send personalized outreach.</p>
         </div>
         {!loading && drafts.length > 0 && (
           <div className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
@@ -167,16 +171,16 @@ export default function EmailReviewPage() {
               <span className="h-2 w-2 rounded-full bg-amber-500" />
               <strong className="font-semibold text-foreground">{counts.AWAITING_APPROVAL}</strong> Awaiting
             </span>
+            {counts.NO_EMAIL > 0 && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-slate-400" />
+                <strong className="font-semibold text-foreground">{counts.NO_EMAIL}</strong> No Email
+              </span>
+            )}
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
               <strong className="font-semibold text-foreground">{counts.SENT}</strong> Sent
             </span>
-            {counts.REJECTED > 0 && (
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-rose-400" />
-                <strong className="font-semibold text-foreground">{counts.REJECTED}</strong> Rejected
-              </span>
-            )}
           </div>
         )}
       </div>
@@ -223,8 +227,8 @@ export default function EmailReviewPage() {
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-[13px] text-foreground truncate">{d.company_name}</span>
                         <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-muted-foreground">
-                          <span className={`h-1.5 w-1.5 rounded-full ${statusDot(d.status)}`} />
-                          {statusLabel(d.status)}
+                          <span className={`h-1.5 w-1.5 rounded-full ${bucketDot(d)}`} />
+                          {bucketLabel(d)}
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-muted-foreground truncate">

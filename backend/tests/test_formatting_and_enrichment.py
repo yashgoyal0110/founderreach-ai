@@ -107,6 +107,14 @@ def test_email_enrichment_prefers_verified_site_email_and_marks_mx_pattern_unver
     c_cto_edu = SimpleNamespace(full_name="Cole Gawin", role_title="Co-Founder & CTO", email="gawin@usc.edu", email_verification_status="verified")
     assert [c.full_name for c in rank_contacts_for_outreach([c_cto_edu, c_ceo_work], "https://uselemma.example.com")] == ["Jerry Zhang", "Cole Gawin"]
 
+    # Verified Talent Acquisition / Technical Recruiter beats missing-email Founder, while verified CTO/Founder stays #1
+    c_founder_no_email = SimpleNamespace(full_name="NoEmail Founder", role_title="Founder & CEO", email="", email_verification_status="missing")
+    c_talent_verified = SimpleNamespace(full_name="Maya Talent", role_title="Lead Talent Acquisition & HR", email="maya@co.example.com", email_verification_status="verified")
+    c_cto_verified = SimpleNamespace(full_name="Liam CTO", role_title="CTO", email="liam@co.example.com", email_verification_status="verified")
+    assert [c.full_name for c in rank_contacts_for_outreach([c_founder_no_email, c_talent_verified, c_cto_verified], "https://co.example.com")] == [
+        "Liam CTO", "Maya Talent", "NoEmail Founder",
+    ]
+
 
 def test_resume_link_included_in_assembled_email_and_campaign_api(client):
     from tests.conftest import auth_headers, register_user

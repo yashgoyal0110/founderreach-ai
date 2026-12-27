@@ -6,7 +6,10 @@ import { TagInput } from "@/components/ui/TagInput";
 
 const GEO_SUGGESTIONS = ["United States", "India", "United Kingdom", "Germany", "Canada", "Singapore", "Europe", "Remote"];
 const STAGE_SUGGESTIONS = ["Seed", "Series A", "Series B", "Pre-Seed"];
-const CONTACT_SUGGESTIONS = ["CTO", "VP Engineering", "Head of Engineering", "Head of AI", "Engineering Manager", "Founding Engineer", "Founder", "CEO"];
+const CONTACT_SUGGESTIONS = [
+  "CTO", "CEO", "Founder", "VP Engineering", "Head of Engineering",
+  "Engineering Manager", "Hiring Manager", "Talent Acquisition", "Technical Recruiter", "HR / People",
+];
 const ROLE_SUGGESTIONS = ["Backend Engineer", "Full Stack Engineer", "GenAI Engineer", "Robotics Engineer", "ML Engineer", "SDE Intern"];
 
 export function CampaignTargetingCard({

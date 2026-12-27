@@ -62,6 +62,7 @@ def is_non_operational_role(role_title: str | None) -> bool:
     operational = (
         "cto", "ceo", "chief", "vp", "vice president", "head of",
         "director", "manager", "engineer", "lead", "architect",
+        "recruiter", "recruiting", "talent", "hr", "human resources", "people",
     )
     non_op = (
         "board chair", "board member", "board director", "chairman", "chairwoman",
@@ -86,13 +87,20 @@ def score_role_for_engineering_outreach(role_title: str | None) -> int:
         "technical lead", "hiring manager",
     )
     founder_ceo = ("founder", "co-founder", "cofounder", "ceo", "chief executive")
+    talent_hr = (
+        "talent acquisition", "technical recruiter", "engineering recruiter", "recruiter",
+        "recruiting", "head of talent", "talent partner", "talent lead",
+        "head of people", "people operations", "people & talent", "human resources", "hr manager", "hr lead",
+    )
     if any(k in r for k in tech_exec):
         return 0
     if any(k in r for k in tech_lead):
         return 1
     if any(k in r for k in founder_ceo):
         return 2
-    return 3
+    if any(k in r for k in talent_hr) or r in ("hr", "talent", "people"):
+        return 3
+    return 4
 
 
 def _email_domain_tier(email: str, company_website: str = "") -> int:
@@ -184,5 +192,5 @@ def compute_draft_conversion_score(
         email_pts = 0.0
 
     role_rank = score_role_for_engineering_outreach(contact_role)
-    role_pts = {0: 10.0, 1: 9.0, 2: 7.0, 3: 4.0}.get(role_rank, 1.0)
+    role_pts = {0: 10.0, 1: 9.0, 2: 8.0, 3: 7.0, 4: 4.0}.get(role_rank, 1.0)
     return int(round(min(100.0, fit_pts + hiring_pts + email_pts + role_pts)))

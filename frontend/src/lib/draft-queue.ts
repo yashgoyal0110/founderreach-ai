@@ -1,22 +1,37 @@
 import type { EmailDraftItem } from "@/lib/types";
 
-export type DraftStatusFilter = "ALL" | "AWAITING_APPROVAL" | "MANUAL_REVIEW" | "SENT" | "REJECTED";
+export type DraftStatusFilter = "ALL" | "AWAITING_APPROVAL" | "NO_EMAIL" | "MANUAL_REVIEW" | "SENT" | "REJECTED";
 export type DraftUniqueFilter = "ALL" | "UNIQUE_BOTH" | "UNIQUE_COMPANY" | "UNIQUE_PERSON";
 
-const STATUS_PRIORITY: Record<string, number> = {
+export function isMissingEmailDraft(d: EmailDraftItem): boolean {
+  if (d.status === "SENT" || d.status === "REJECTED") return false;
+  return !d.contact_email || !d.contact_email.trim() || d.contact_email_status === "missing";
+}
+
+export function getDraftBucket(d: EmailDraftItem): Exclude<DraftStatusFilter, "ALL"> {
+  if (d.status === "SENT") return "SENT";
+  if (d.status === "REJECTED") return "REJECTED";
+  if (isMissingEmailDraft(d)) return "NO_EMAIL";
+  if (d.status === "MANUAL_REVIEW") return "MANUAL_REVIEW";
+  return "AWAITING_APPROVAL";
+}
+
+const BUCKET_PRIORITY: Record<string, number> = {
   AWAITING_APPROVAL: 0,
   MANUAL_REVIEW: 1,
-  APPROVED: 2,
+  NO_EMAIL: 2,
   SENT: 3,
   REJECTED: 4,
 };
 
 export function sortDraftsForQueue(drafts: EmailDraftItem[]): EmailDraftItem[] {
   return [...drafts].sort((a, b) => {
-    const pa = STATUS_PRIORITY[a.status] ?? 5;
-    const pb = STATUS_PRIORITY[b.status] ?? 5;
+    const ba = getDraftBucket(a);
+    const bb = getDraftBucket(b);
+    const pa = BUCKET_PRIORITY[ba] ?? 5;
+    const pb = BUCKET_PRIORITY[bb] ?? 5;
     if (pa !== pb) return pa - pb;
-    if (a.status === "AWAITING_APPROVAL" || a.status === "MANUAL_REVIEW") {
+    if (ba === "AWAITING_APPROVAL" || ba === "MANUAL_REVIEW" || ba === "NO_EMAIL") {
       const ca = typeof a.conversion_score === "number" ? a.conversion_score : -1;
       const cb = typeof b.conversion_score === "number" ? b.conversion_score : -1;
       if (ca !== cb) return cb - ca;
@@ -50,10 +65,10 @@ export function filterAndSortDrafts(
   const q = (opts?.search || "").trim().toLowerCase();
 
   return sorted.filter((d) => {
-    if (filter !== "ALL" && d.status !== filter) return false;
+    if (filter !== "ALL" && getDraftBucket(d) !== filter) return false;
     if (!matchesUniqueFilter(d, uniqueFilter)) return false;
     if (q) {
-      const hay = `${d.company_name} ${d.contact_name} ${d.contact_email || ""} ${d.subject}`.toLowerCase();
+      const hay = `${d.company_name} ${d.contact_name} ${d.contact_role || ""} ${d.contact_email || ""} ${d.subject}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -67,35 +82,33 @@ export function pickNextAwaitingDraft(
 ): EmailDraftItem | null {
   const sorted = sortDraftsForQueue(drafts);
   const awaiting = sorted.find(
-    (d) => d.status === "AWAITING_APPROVAL" && d.id !== excludeId && matchesUniqueFilter(d, uniqueFilter),
+    (d) => getDraftBucket(d) === "AWAITING_APPROVAL" && d.id !== excludeId && matchesUniqueFilter(d, uniqueFilter),
   );
   if (awaiting) return awaiting;
-  const anyAwaiting = sorted.find((d) => d.status === "AWAITING_APPROVAL" && d.id !== excludeId);
+  const anyAwaiting = sorted.find((d) => getDraftBucket(d) === "AWAITING_APPROVAL" && d.id !== excludeId);
   if (anyAwaiting) return anyAwaiting;
-  const manual = sorted.find((d) => d.status === "MANUAL_REVIEW" && d.id !== excludeId);
+  const manual = sorted.find((d) => getDraftBucket(d) === "MANUAL_REVIEW" && d.id !== excludeId);
   if (manual) return manual;
   return sorted.find((d) => d.id !== excludeId) || sorted[0] || null;
 }
 
-export function countDraftStatuses(drafts: EmailDraftItem[]) {
-  const counts = {
+export function countDraftStatuses(drafts: EmailDraftItem[]): Record<DraftStatusFilter, number> {
+  const counts: Record<DraftStatusFilter, number> = {
     ALL: drafts.length,
     AWAITING_APPROVAL: 0,
+    NO_EMAIL: 0,
     MANUAL_REVIEW: 0,
     SENT: 0,
     REJECTED: 0,
   };
   for (const d of drafts) {
-    if (d.status === "AWAITING_APPROVAL") counts.AWAITING_APPROVAL += 1;
-    else if (d.status === "MANUAL_REVIEW") counts.MANUAL_REVIEW += 1;
-    else if (d.status === "SENT") counts.SENT += 1;
-    else if (d.status === "REJECTED") counts.REJECTED += 1;
+    counts[getDraftBucket(d)] += 1;
   }
   return counts;
 }
 
 export function countUniqueDrafts(drafts: EmailDraftItem[], statusFilter: DraftStatusFilter) {
-  const scoped = statusFilter === "ALL" ? drafts : drafts.filter((d) => d.status === statusFilter);
+  const scoped = statusFilter === "ALL" ? drafts : drafts.filter((d) => getDraftBucket(d) === statusFilter);
   return {
     ALL: scoped.length,
     UNIQUE_BOTH: scoped.filter((d) => matchesUniqueFilter(d, "UNIQUE_BOTH")).length,
@@ -103,3 +116,4 @@ export function countUniqueDrafts(drafts: EmailDraftItem[], statusFilter: DraftS
     UNIQUE_PERSON: scoped.filter((d) => matchesUniqueFilter(d, "UNIQUE_PERSON")).length,
   };
 }
+
