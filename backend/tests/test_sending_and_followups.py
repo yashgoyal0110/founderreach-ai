@@ -215,6 +215,7 @@ def test_send_draft_to_multiple_contacts_with_personalized_greetings_and_unique_
     hdr = auth_headers(reg["access_token"])
     uid, wid = reg["user"]["id"], reg["user"]["workspace_id"]
     integ, camp, comp, ceo_contact, draft = _seed(db_session, uid, wid, recipient="oban@spade.example.com")
+    ceo_contact.full_name = "Oban MacTavish"
     camp.include_resume_link = True
     camp.resume_link_url = "https://cv.yashgoyal.site/"
     draft.body = "Hi Oban,\n\nI saw Spade's transaction enrichment API and built backend microservices.\n\nWould you be open to a quick 10-minute chat this week?\n\nBest,\nYash Builder\nResume: https://cv.yashgoyal.site/?v=cm-init1"
