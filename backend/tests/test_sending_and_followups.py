@@ -210,3 +210,56 @@ def test_bounce_autosuppression_ooo_triage_contact_switcher_and_proof_followup(c
     assert client.get("/api/v1/analytics/overview", headers=hdr).json()["delivery_failures"] >= 1
 
 
+def test_send_draft_to_multiple_contacts_with_personalized_greetings_and_unique_tracking(client, db_session):
+    reg = register_user(client, "multisend@example.com", full_name="Yash Builder")
+    hdr = auth_headers(reg["access_token"])
+    uid, wid = reg["user"]["id"], reg["user"]["workspace_id"]
+    integ, camp, comp, ceo_contact, draft = _seed(db_session, uid, wid, recipient="oban@spade.example.com")
+    camp.include_resume_link = True
+    camp.resume_link_url = "https://cv.yashgoyal.site/"
+    draft.body = "Hi Oban,\n\nI saw Spade's transaction enrichment API and built backend microservices.\n\nWould you be open to a quick 10-minute chat this week?\n\nBest,\nYash Builder\nResume: https://cv.yashgoyal.site/?v=cm-init1"
+
+    cto_contact = Contact(
+        workspace_id=wid, user_id=uid, campaign_id=camp.id, company_id=comp.id,
+        full_name="Cooper Hart", role_title="Co-Founder & CTO",
+        email="cooper@spade.example.com", email_verification_status="verified",
+    )
+    talent_contact = Contact(
+        workspace_id=wid, user_id=uid, campaign_id=camp.id, company_id=comp.id,
+        full_name="Maya Lin", role_title="Talent Acquisition Lead",
+        email="maya@spade.example.com", email_verification_status="verified",
+    )
+    db_session.add_all([cto_contact, talent_contact])
+    db_session.commit()
+
+    fake = MagicMock()
+    fake.send_email.side_effect = [
+        SendEmailResult(provider_message_id="msg-1", provider_thread_id="thr-1"),
+        SendEmailResult(provider_message_id="msg-2", provider_thread_id="thr-2"),
+        SendEmailResult(provider_message_id="msg-3", provider_thread_id="thr-3"),
+    ]
+    with patch("app.services.multi_sending_service.get_email_provider_client", return_value=fake):
+        res = client.post(
+            f"/api/v1/drafts/{draft.id}/send-multiple",
+            json={"contact_ids": [cto_contact.id, ceo_contact.id, talent_contact.id], "ai_personalize_per_person": False},
+            headers=hdr,
+        )
+    assert res.status_code == 200, res.text
+    assert res.json()["sent_count"] == 3
+
+    calls = fake.send_email.call_args_list
+    assert len(calls) == 3
+    assert calls[0].kwargs["recipient_email"] == "cooper@spade.example.com"
+    assert calls[0].kwargs["body"].startswith("Hi Cooper,")
+    assert calls[1].kwargs["recipient_email"] == "oban@spade.example.com"
+    assert calls[1].kwargs["body"].startswith("Hi Oban,")
+    assert calls[2].kwargs["recipient_email"] == "maya@spade.example.com"
+    assert calls[2].kwargs["body"].startswith("Hi Maya,")
+
+    # Each recipient got a distinct ?v=cm-XXXXX tracking link
+    resume_lines = [c.kwargs["body"].splitlines()[-1] for c in calls]
+    assert len(set(resume_lines)) == 3
+    assert client.get("/api/v1/analytics/overview", headers=hdr).json()["emails_sent"] == 3
+
+
+

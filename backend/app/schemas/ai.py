@@ -108,6 +108,13 @@ class DraftSwitchContactRequest(BaseModel):
     regenerate: bool = False
 
 
+class DraftMultiSendRequest(BaseModel):
+    contact_ids: list[str] = Field(min_length=1, max_length=10)
+    subject: str | None = Field(default=None, max_length=300)
+    body: str | None = Field(default=None, max_length=5000)
+    ai_personalize_per_person: bool = False
+
+
 class ReplyRecordRequest(BaseModel):
     sent_email_id: str
     sender_email: str

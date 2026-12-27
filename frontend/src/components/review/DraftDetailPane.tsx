@@ -6,13 +6,14 @@ import type { EmailDraftItem } from "@/lib/types";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, StatusBadge, Textarea } from "@/components/ui/primitives";
 import { InlineLoader } from "@/components/ui/KestrelLoader";
 import { DraftEvidencePanel } from "@/components/review/DraftEvidencePanel";
+import { RecipientPeopleStrip } from "@/components/review/RecipientPeopleStrip";
 
 export function DraftDetailPane({
   draft,
   subject, setSubject, body, setBody,
   busy, onSave, onReformat, onRegenerate, onApproveAndSend, onReject,
   onSendFollowup,
-  onUpdateContactEmail, onEnrichContactEmail, onSwitchContact,
+  onUpdateContactEmail, onEnrichContactEmail, onSwitchContact, onSendMultiple,
 }: {
   draft: EmailDraftItem;
   subject: string; setSubject: (s: string) => void;
@@ -24,6 +25,7 @@ export function DraftDetailPane({
   onUpdateContactEmail?: (email: string) => void;
   onEnrichContactEmail?: () => void;
   onSwitchContact?: (contactId: string) => void;
+  onSendMultiple?: (contactIds: string[], aiPersonalize: boolean) => void;
 }) {
   const [viewMode, setViewMode] = useState<"preview" | "edit">("preview");
   const [emailInput, setEmailInput] = useState(draft.contact_email || "");
@@ -71,33 +73,23 @@ export function DraftDetailPane({
                   <Edit3 className="h-3 w-3" /> Edit Email
                 </button>
               )}
-              {onSwitchContact && !isSent && draft.alternate_contacts && draft.alternate_contacts.length > 1 && (
-                <label className="inline-flex items-center gap-1.5 text-xs">
-                  <span className="text-muted-foreground">Switch person:</span>
-                  <select
-                    aria-label="Switch recipient contact"
-                    value={draft.contact_id}
-                    disabled={busy}
-                    onChange={(e) => {
-                      if (e.target.value && e.target.value !== draft.contact_id) {
-                        onSwitchContact(e.target.value);
-                      }
-                    }}
-                    className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:border-primary/60 focus:outline-none"
-                  >
-                    {draft.alternate_contacts.map((ct) => (
-                      <option key={ct.id} value={ct.id}>
-                        {ct.full_name} ({ct.role_title}){ct.email ? ` · ${ct.email}` : " · no email"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
             </div>
           </div>
 
           <StatusBadge status={draft.status} />
         </div>
+
+        {draft.alternate_contacts && draft.alternate_contacts.length > 1 && (
+          <RecipientPeopleStrip
+            companyName={draft.company_name}
+            currentContactId={draft.contact_id}
+            contacts={draft.alternate_contacts}
+            isSent={isSent}
+            busy={busy}
+            onSwitchContact={onSwitchContact}
+            onSendMultiple={onSendMultiple}
+          />
+        )}
 
         {(draft.previously_sent_to_company || draft.previously_sent_to_person) && (
           <div className="flex flex-wrap items-center gap-1.5">

@@ -316,6 +316,25 @@ export default function EmailReviewPage() {
                 "Switched recipient and updated greeting.",
                 { toastTitle: "Recipient Switched" },
               )}
+              onSendMultiple={(contactIds, aiPersonalize) => runAction(
+                async () => {
+                  const res = await apiRequest<{ sent_count: number; recipients: Array<{ contact_name: string }> }>(
+                    `/drafts/${selected.id}/send-multiple`,
+                    {
+                      method: "POST",
+                      body: JSON.stringify({
+                        contact_ids: contactIds,
+                        subject,
+                        body,
+                        ai_personalize_per_person: aiPersonalize,
+                      }),
+                    },
+                  );
+                  return res;
+                },
+                `Sent personalized emails to ${contactIds.length} people at ${selected.company_name}.`,
+                { advanceFromId: selected.id, toastTitle: "Multi-Person Outreach Sent" },
+              )}
             />
           ) : (
             <EmptyState

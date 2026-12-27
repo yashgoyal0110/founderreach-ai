@@ -204,6 +204,7 @@ export interface EmailDraftItem {
     email_verification_status: string;
     is_role_inbox?: boolean;
     is_current?: boolean;
+    already_sent?: boolean;
   }>;
   subject: string;
   body: string;

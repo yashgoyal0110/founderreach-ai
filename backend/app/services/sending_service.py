@@ -11,7 +11,11 @@ from app.models.contact import Contact
 from app.models.delivery import Followup, SentEmail, SuppressionEntry
 from app.models.draft import EmailApproval, EmailDraft
 from app.models.email_integration import EmailIntegration
-from app.services.agents.email_formatter import ensure_resume_tracking_in_body
+from app.services.agents.email_formatter import (
+    ensure_resume_tracking_in_body,
+    replace_resume_link_in_body,
+    swap_email_salutation,
+)
 from app.services.audit_service import record_audit_log
 from app.services.email_enrichment import check_domain_has_mx
 from app.services.email_providers.base import EmailProviderError

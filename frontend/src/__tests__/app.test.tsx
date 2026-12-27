@@ -170,16 +170,18 @@ describe("Kestrel Frontend Core Flows", () => {
     expect(filterAndSortDrafts(conversionRanked, "AWAITING_APPROVAL").map((d) => d.id)).toEqual(["high-fit-cto", "low-fit-role"]);
   });
 
-  it("renders 1-click recipient switcher in DraftDetailPane when alternate contacts exist", () => {
+  it("renders navigable People pills and Send to Multiple personalized workflow in DraftDetailPane", () => {
     const onSwitchContact = vi.fn();
+    const onSendMultiple = vi.fn();
     const draft: EmailDraftItem = {
       id: "d-sw", campaign_id: "c1", company_id: "co1", contact_id: "ct-ceo",
       company_name: "Spade", company_website: "https://spade.example.com",
-      contact_name: "Oban CEO", contact_role: "CEO", contact_email: "founders@spade.example.com",
-      contact_email_status: "verified", fit_score: 89, has_active_hiring: true, is_role_inbox: true,
+      contact_name: "Oban CEO", contact_role: "CEO", contact_email: "oban@spade.example.com",
+      contact_email_status: "verified", fit_score: 89, has_active_hiring: true, is_role_inbox: false,
       alternate_contacts: [
-        { id: "ct-ceo", full_name: "Oban CEO", role_title: "CEO", email: "founders@spade.example.com", email_verification_status: "verified", is_current: true },
+        { id: "ct-ceo", full_name: "Oban CEO", role_title: "CEO", email: "oban@spade.example.com", email_verification_status: "verified", is_current: true },
         { id: "ct-cto", full_name: "Cooper CTO", role_title: "CTO", email: "cooper@spade.example.com", email_verification_status: "verified", is_current: false },
+        { id: "ct-hr", full_name: "Maya Talent", role_title: "Talent Acquisition", email: "maya@spade.example.com", email_verification_status: "verified", is_current: false },
       ],
       subject: "Backend engineering", body: "Hi Oban,\n\nNote.\n\nBest,\nAlex",
       word_count: 60, suggested_cta: "10 min chat", personalization_evidence: [], candidate_evidence_refs: [], source_urls: [],
@@ -192,14 +194,22 @@ describe("Kestrel Frontend Core Flows", () => {
       <DraftDetailPane
         draft={draft} subject={draft.subject} setSubject={() => {}} body={draft.body} setBody={() => {}}
         busy={false} onSave={() => {}} onRegenerate={() => {}} onApproveAndSend={() => {}} onReject={() => {}}
-        onSwitchContact={onSwitchContact}
+        onSwitchContact={onSwitchContact} onSendMultiple={onSendMultiple}
       />
     );
     expect(screen.getByText(/89% Fit/i)).toBeInTheDocument();
     expect(screen.getByText(/Active Hiring/i)).toBeInTheDocument();
-    const switcher = screen.getByLabelText("Switch recipient contact");
-    fireEvent.change(switcher, { target: { value: "ct-cto" } });
+
+    // 1-click person pill switching
+    fireEvent.click(screen.getByRole("button", { name: /Cooper CTO/i }));
     expect(onSwitchContact).toHaveBeenCalledWith("ct-cto");
+
+    // Open Send to Multiple drawer and trigger multi-person personalized send
+    fireEvent.click(screen.getByRole("button", { name: /Send to Multiple \(3\)/i }));
+    expect(screen.getByText(/Hi Cooper,/i)).toBeInTheDocument();
+    expect(screen.getByText(/Hi Maya,/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Send to 3 People/i }));
+    expect(onSendMultiple).toHaveBeenCalledWith(["ct-ceo", "ct-cto", "ct-hr"], false);
   });
 
   it("lands on Awaiting + Unique Only by default on Email Review page", async () => {

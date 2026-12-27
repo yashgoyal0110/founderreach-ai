@@ -8,10 +8,11 @@ from app.api.deps import AuthContext, get_auth_context
 from app.core.database import get_db
 from app.models.campaign import Campaign
 from app.models.contact import CandidateMatch, Contact
+from app.models.delivery import SentEmail
 from app.models.draft import EmailApproval, EmailDraft
 from app.models.research import Company, CompanyEvidence, CompanyResearch
 from app.models.resume import CandidateProfileVersion
-from app.schemas.ai import DraftDecisionRequest, DraftSwitchContactRequest, DraftUpdateRequest
+from app.schemas.ai import DraftDecisionRequest, DraftMultiSendRequest, DraftSwitchContactRequest, DraftUpdateRequest
 from app.services.agents.deterministic_validator import (
     compute_email_content_hash,
     count_words,
@@ -23,6 +24,7 @@ from app.services.campaign_engine import serialize_campaign_config
 from app.services.contact_ranking import compute_draft_conversion_score, is_role_inbox, rank_contacts_for_outreach
 from app.services.draft_pipeline import generate_and_audit_draft_for_contact
 from app.services.gemini_service import GeminiNotConfiguredError, GeminiServiceError
+from app.services.multi_sending_service import send_draft_to_multiple_contacts
 from app.services.prior_outreach import build_workspace_prior_sent_lookup, compute_prior_sent_flags
 from app.services.sending_service import SendingGuardError, send_approved_draft
 from app.services.settings_service import get_active_writing_policy
@@ -32,7 +34,7 @@ router = APIRouter(prefix="/drafts", tags=["drafts"])
 
 def _build_drafts_bulk_context(db: Session, ws_id: str, drafts: list[EmailDraft]) -> dict:
     if not drafts:
-        return {"companies": {}, "contacts_by_co": {}, "contacts_by_id": {}, "matches": {}, "research": {}, "prior": {}}
+        return {"companies": {}, "contacts_by_co": {}, "contacts_by_id": {}, "matches": {}, "research": {}, "prior": {}, "sent_in_campaign": set()}
     company_ids = {d.company_id for d in drafts if d.company_id}
     campaign_ids = {d.campaign_id for d in drafts if d.campaign_id}
     companies = {
@@ -66,6 +68,18 @@ def _build_drafts_bulk_context(db: Session, ws_id: str, drafts: list[EmailDraft]
             select(CompanyResearch).where(CompanyResearch.workspace_id == ws_id, CompanyResearch.company_id.in_(company_ids))
         ).scalars().all()
     }
+    sent_in_campaign = {
+        (cid, (rec or "").strip().lower())
+        for cid, rec in db.execute(
+            select(SentEmail.campaign_id, SentEmail.recipient_email).where(
+                SentEmail.workspace_id == ws_id,
+                SentEmail.campaign_id.in_(campaign_ids),
+                SentEmail.sequence_step == 0,
+                SentEmail.delivery_status == "sent",
+            )
+        ).all()
+        if rec
+    }
     return {
         "companies": companies,
         "contacts_by_co": contacts_by_co,
@@ -73,6 +87,7 @@ def _build_drafts_bulk_context(db: Session, ws_id: str, drafts: list[EmailDraft]
         "matches": matches,
         "research": research,
         "prior": build_workspace_prior_sent_lookup(db, ws_id),
+        "sent_in_campaign": sent_in_campaign,
     }
 
 
@@ -126,6 +141,7 @@ def _serialize_draft(db: Session, d: EmailDraft, bulk_ctx: dict | None = None) -
                 "email_verification_status": ct.email_verification_status,
                 "is_role_inbox": is_role_inbox(ct.email),
                 "is_current": ct.id == d.contact_id,
+                "already_sent": bool(ct.email and (d.campaign_id, ct.email.strip().lower()) in bctx["sent_in_campaign"]),
             }
             for ct in co_contacts if ct is not None
         ],
@@ -310,6 +326,31 @@ def send_draft(draft_id: str, ctx: AuthContext = Depends(get_auth_context), db: 
         sent = send_approved_draft(db, draft=d, actor_user=ctx.user)
         db.commit()
         return {"status": "sent", "sent_email_id": sent.id, "provider_message_id": sent.provider_message_id, "provider_thread_id": sent.provider_thread_id, "recipient_email": sent.recipient_email}
+    except SendingGuardError as exc:
+        db.commit()
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/{draft_id}/send-multiple")
+def send_draft_multiple(
+    draft_id: str,
+    payload: DraftMultiSendRequest,
+    ctx: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    d = _get_owned(db, ctx.workspace.id, draft_id)
+    try:
+        res = send_draft_to_multiple_contacts(
+            db,
+            draft=d,
+            contact_ids=payload.contact_ids,
+            actor_user=ctx.user,
+            override_subject=payload.subject,
+            override_body=payload.body,
+            ai_personalize_per_person=payload.ai_personalize_per_person,
+        )
+        db.commit()
+        return res
     except SendingGuardError as exc:
         db.commit()
         raise HTTPException(status_code=400, detail=str(exc))
