@@ -125,16 +125,29 @@ class OutlookProvider(BaseEmailProvider):
         body: str,
         thread_id: str | None = None,
         in_reply_to_message_id: str | None = None,
+        sender_display_name: str | None = None,
+        cc_emails: list[str] | None = None,
+        bcc_emails: list[str] | None = None,
+        reply_to_email: str | None = None,
+        references_header: str | None = None,
     ) -> SendEmailResult:
+        to_list = [{"emailAddress": {"address": r.strip()}} for r in recipient_email.split(",") if r.strip()]
+        msg_body: dict = {
+            "subject": subject,
+            "body": {"contentType": "Text", "content": body},
+            "toRecipients": to_list or [{"emailAddress": {"address": recipient_email}}],
+        }
+        if cc_emails:
+            msg_body["ccRecipients"] = [{"emailAddress": {"address": c.strip()}} for c in cc_emails if c and c.strip()]
+        if bcc_emails:
+            msg_body["bccRecipients"] = [{"emailAddress": {"address": b.strip()}} for b in bcc_emails if b and b.strip()]
+        if reply_to_email and reply_to_email.strip():
+            msg_body["replyTo"] = [{"emailAddress": {"address": reply_to_email.strip()}}]
         with httpx.Client(timeout=20.0) as client:
             draft_resp = client.post(
                 f"{GRAPH_BASE}/messages",
                 headers=self._headers(),
-                json={
-                    "subject": subject,
-                    "body": {"contentType": "Text", "content": body},
-                    "toRecipients": [{"emailAddress": {"address": recipient_email}}],
-                },
+                json=msg_body,
             )
             self._handle_error(draft_resp, "create_message")
             msg_data = draft_resp.json()

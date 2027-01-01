@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     admin,
+    admin_compose,
     analytics,
     auth,
     campaigns,
@@ -24,3 +25,4 @@ api_router.include_router(drafts.router)
 api_router.include_router(outreach.router)
 api_router.include_router(analytics.router)
 api_router.include_router(admin.router)
+api_router.include_router(admin_compose.router)

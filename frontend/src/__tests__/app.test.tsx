@@ -4,6 +4,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import LandingPage from "@/app/page";
 import EmailReviewPage from "@/app/(app)/review/page";
 import { AdminUsersCard } from "@/components/admin/AdminUsersCard";
+import { ComposeChecksPanel } from "@/components/admin/ComposeChecksPanel";
+import { SidebarNav } from "@/components/layout/SidebarNav";
 import { DraftDetailPane } from "@/components/review/DraftDetailPane";
 import { ResumeProfileEditor } from "@/components/resumes/ResumeProfileEditor";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -17,6 +19,12 @@ vi.mock("next/link", () => ({
   default: ({ href, children, ...props }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...props}>{children}</a>
   ),
+}));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/compose",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 describe("Kestrel Frontend Core Flows", () => {
@@ -334,5 +342,85 @@ describe("Kestrel Frontend Core Flows", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: /^Sign out$/i }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Compose Email in SidebarNav only for super_admin and renders live pre-send checks", () => {
+    const { rerender } = render(
+      <SidebarNav
+        user={{ id: "u1", email: "user@example.com", full_name: "Standard User", role: "user", workspace_id: "w1", workspace_name: "WS" }}
+        onLogout={() => {}}
+      />
+    );
+    expect(screen.queryByRole("link", { name: /Compose Email/i })).not.toBeInTheDocument();
+
+    rerender(
+      <SidebarNav
+        user={{ id: "u2", email: "admin@example.com", full_name: "Super Admin", role: "super_admin", workspace_id: "w1", workspace_name: "WS" }}
+        onLogout={() => {}}
+      />
+    );
+    expect(screen.getByRole("link", { name: /Compose Email/i })).toHaveAttribute("href", "/compose");
+
+    const onRunChecks = vi.fn();
+    render(
+      <ComposeChecksPanel
+        checking={false}
+        onRunChecks={onRunChecks}
+        recentSends={[]}
+        report={{
+          can_send: true,
+          blockers: [],
+          warnings: ["kaisin@iwonderlabs.com was previously emailed (2x) in this workspace."],
+          mailbox: {
+            email_address: "bhadoriashikha2003@gmail.com",
+            quota_ok: true,
+            used_24h: 3,
+            cap_24h: 45,
+            used_1h: 1,
+            cap_1h: 20,
+            bounced_24h: 0,
+          },
+          recipients: [
+            {
+              field: "to",
+              raw: "kaisin@iwonderlabs.com",
+              display_name: "Kaisin",
+              email: "kaisin@iwonderlabs.com",
+              domain: "iwonderlabs.com",
+              syntax_valid: true,
+              mx_valid: true,
+              suppressed: false,
+              suppression_reason: null,
+              previously_bounced: false,
+              bounce_diagnostic: null,
+              previously_sent_to_person: true,
+              previously_sent_to_person_count: 2,
+              previously_sent_to_company: true,
+              previously_sent_to_company_count: 2,
+              is_role_inbox: false,
+              status: "warning",
+              notes: ["Previously emailed 2x in this workspace."],
+            },
+          ],
+          content: {
+            word_count: 38,
+            char_count: 210,
+            subject_ok: true,
+            body_ok: true,
+            has_em_dash: false,
+            has_next_week: false,
+            forbidden_phrases_found: [],
+            layout_notes: [],
+            links_count: 0,
+            has_resume_tracking: false,
+          },
+        }}
+      />
+    );
+    expect(screen.getByText(/Within Safe Limits/i)).toBeInTheDocument();
+    expect(screen.getByText("MX OK")).toBeInTheDocument();
+    expect(screen.getByText(/Sent 2×/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Run Checks/i }));
+    expect(onRunChecks).toHaveBeenCalledTimes(1);
   });
 });

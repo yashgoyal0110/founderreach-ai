@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3, Building2, CheckSquare, Compass, FileText, Inbox, LayoutDashboard,
-  LogOut, Mail, Rocket, Send, Settings, Shield,
+  LogOut, Mail, PenSquare, Rocket, Send, Settings, Shield,
 } from "lucide-react";
 import type { User } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -90,17 +90,30 @@ export function SidebarNav({
         {user?.role === "super_admin" && (
           <div>
             <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75">Platform</div>
-            <Link
-              href="/admin"
-              onClick={onNavigate}
-              className={cn(
-                "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
-                pathname.startsWith("/admin") ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
-              )}
-            >
-              <Shield className="h-4 w-4 shrink-0" />
-              Admin Console
-            </Link>
+            <div className="space-y-0.5">
+              <Link
+                href="/compose"
+                onClick={onNavigate}
+                className={cn(
+                  "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
+                  pathname.startsWith("/compose") ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
+                )}
+              >
+                <PenSquare className="h-4 w-4 shrink-0" />
+                Compose Email
+              </Link>
+              <Link
+                href="/admin"
+                onClick={onNavigate}
+                className={cn(
+                  "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
+                  pathname.startsWith("/admin") ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
+                )}
+              >
+                <Shield className="h-4 w-4 shrink-0" />
+                Admin Console
+              </Link>
+            </div>
           </div>
         )}
       </nav>

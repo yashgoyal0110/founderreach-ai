@@ -10,7 +10,7 @@ from email import message_from_bytes
 from email.header import decode_header
 from email.message import Message
 from email.mime.text import MIMEText
-from email.utils import make_msgid, parseaddr, parsedate_to_datetime
+from email.utils import formataddr, formatdate, make_msgid, parseaddr, parsedate_to_datetime
 
 from app.services.email_providers.base import (
     BaseEmailProvider,
@@ -147,16 +147,37 @@ class SMTPProvider(BaseEmailProvider):
         body: str,
         thread_id: str | None = None,
         in_reply_to_message_id: str | None = None,
+        sender_display_name: str | None = None,
+        cc_emails: list[str] | None = None,
+        bcc_emails: list[str] | None = None,
+        reply_to_email: str | None = None,
+        references_header: str | None = None,
     ) -> SendEmailResult:
+        to_list = [r.strip() for r in recipient_email.split(",") if r.strip()]
+        cc_list = [c.strip() for c in (cc_emails or []) if c and c.strip()]
+        bcc_list = [b.strip() for b in (bcc_emails or []) if b and b.strip()]
+        envelope_recipients = list(dict.fromkeys([*to_list, *cc_list, *bcc_list]))
+
         msg = MIMEText(body, "plain", "utf-8")
-        msg["From"] = sender_email
-        msg["To"] = recipient_email
+        msg["From"] = (
+            formataddr((sender_display_name.strip(), sender_email))
+            if sender_display_name and sender_display_name.strip()
+            else sender_email
+        )
+        msg["To"] = ", ".join(to_list) if to_list else recipient_email
+        if cc_list:
+            msg["Cc"] = ", ".join(cc_list)
+        if reply_to_email and reply_to_email.strip():
+            msg["Reply-To"] = reply_to_email.strip()
         msg["Subject"] = subject
+        msg["Date"] = formatdate(localtime=False)
         msg_id = make_msgid(domain=sender_email.split("@")[-1] if "@" in sender_email else "localhost")
         msg["Message-ID"] = msg_id
         if in_reply_to_message_id:
             msg["In-Reply-To"] = in_reply_to_message_id
-            msg["References"] = in_reply_to_message_id
+            msg["References"] = (references_header or in_reply_to_message_id).strip()
+        elif references_header and references_header.strip():
+            msg["References"] = references_header.strip()
         try:
             if self.port == 465 and not self.use_tls:
                 server: smtplib.SMTP = smtplib.SMTP_SSL(self.host, self.port, timeout=20)
@@ -166,7 +187,7 @@ class SMTPProvider(BaseEmailProvider):
                     server.starttls()
             with server:
                 server.login(self.username, self.password)
-                server.sendmail(sender_email, [recipient_email], msg.as_string())
+                server.sendmail(sender_email, envelope_recipients or [recipient_email], msg.as_string())
             return SendEmailResult(provider_message_id=msg_id, provider_thread_id=thread_id or msg_id)
         except smtplib.SMTPAuthenticationError as exc:
             msg_low = str(exc).lower()

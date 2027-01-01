@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 from datetime import datetime, timedelta, timezone
 from email.mime.text import MIMEText
-from email.utils import parseaddr, parsedate_to_datetime
+from email.utils import formataddr, parseaddr, parsedate_to_datetime
 from urllib.parse import urlencode
 
 import httpx
@@ -112,14 +112,39 @@ class GmailProvider(BaseEmailProvider):
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._access_token}", "Content-Type": "application/json"}
 
-    def _build_raw(self, sender: str, recipient: str, subject: str, body: str, in_reply_to: str | None = None) -> str:
+    def _build_raw(
+        self,
+        sender: str,
+        recipient: str,
+        subject: str,
+        body: str,
+        in_reply_to: str | None = None,
+        *,
+        sender_display_name: str | None = None,
+        cc_emails: list[str] | None = None,
+        bcc_emails: list[str] | None = None,
+        reply_to_email: str | None = None,
+        references_header: str | None = None,
+    ) -> str:
         msg = MIMEText(body, "plain", "utf-8")
         msg["To"] = recipient
-        msg["From"] = sender
+        msg["From"] = (
+            formataddr((sender_display_name.strip(), sender))
+            if sender_display_name and sender_display_name.strip()
+            else sender
+        )
+        if cc_emails:
+            msg["Cc"] = ", ".join(c.strip() for c in cc_emails if c and c.strip())
+        if bcc_emails:
+            msg["Bcc"] = ", ".join(b.strip() for b in bcc_emails if b and b.strip())
+        if reply_to_email and reply_to_email.strip():
+            msg["Reply-To"] = reply_to_email.strip()
         msg["Subject"] = subject
         if in_reply_to:
             msg["In-Reply-To"] = in_reply_to
-            msg["References"] = in_reply_to
+            msg["References"] = (references_header or in_reply_to).strip()
+        elif references_header and references_header.strip():
+            msg["References"] = references_header.strip()
         return base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
 
     def _handle_error(self, resp: httpx.Response, op: str) -> None:
@@ -139,8 +164,26 @@ class GmailProvider(BaseEmailProvider):
         body: str,
         thread_id: str | None = None,
         in_reply_to_message_id: str | None = None,
+        sender_display_name: str | None = None,
+        cc_emails: list[str] | None = None,
+        bcc_emails: list[str] | None = None,
+        reply_to_email: str | None = None,
+        references_header: str | None = None,
     ) -> SendEmailResult:
-        payload: dict[str, str] = {"raw": self._build_raw(sender_email, recipient_email, subject, body, in_reply_to_message_id)}
+        payload: dict[str, str] = {
+            "raw": self._build_raw(
+                sender_email,
+                recipient_email,
+                subject,
+                body,
+                in_reply_to_message_id,
+                sender_display_name=sender_display_name,
+                cc_emails=cc_emails,
+                bcc_emails=bcc_emails,
+                reply_to_email=reply_to_email,
+                references_header=references_header,
+            )
+        }
         if thread_id:
             payload["threadId"] = thread_id
         with httpx.Client(timeout=20.0) as client:

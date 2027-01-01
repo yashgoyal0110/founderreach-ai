@@ -11,7 +11,7 @@ from app.models.email_integration import EmailIntegration
 from app.models.research import Company
 from app.services.email_providers.base import EmailProviderError, SendEmailResult
 from app.services.followup_service import process_due_followups_batch
-from tests.conftest import auth_headers, register_user
+from tests.conftest import auth_headers, create_super_admin, register_user
 
 
 def _seed(db, uid: str, wid: str, recipient: str = "founder@startup.example.com", sender: str = "candidate@example.com"):
@@ -339,6 +339,87 @@ def test_gmail_official_safety_limits_rolling_24h_bounce_guard_and_imap_cooldown
     assert ok2 is False
     release_imap_sync_slot("founder@gmail.com", tok1)
 
+
+
+def test_admin_custom_email_compose_rbac_preflight_and_send(client, db_session):
+    regular = register_user(client, "member@example.com")
+    reg_hdr = auth_headers(regular["access_token"])
+    uid, wid = regular["user"]["id"], regular["user"]["workspace_id"]
+    integ, _, _, _, _ = _seed(db_session, uid, wid, sender="shikha@example.com")
+
+    # Non-admin users strictly blocked (403) across all compose endpoints
+    assert client.get("/api/v1/admin/compose/accounts", headers=reg_hdr).status_code == 403
+    assert client.post("/api/v1/admin/compose/preflight", json={"integration_id": integ.id}, headers=reg_hdr).status_code == 403
+    assert client.post("/api/v1/admin/compose/send", json={"integration_id": integ.id}, headers=reg_hdr).status_code == 403
+
+    # Super Admin lists connected mailboxes across workspaces
+    admin_login = create_super_admin(db_session, client, "rootadmin@example.com")
+    adm_hdr = auth_headers(admin_login["access_token"])
+    acc_resp = client.get("/api/v1/admin/compose/accounts", headers=adm_hdr)
+    assert acc_resp.status_code == 200
+    assert any(a["id"] == integ.id and a["email_address"] == "shikha@example.com" for a in acc_resp.json()["accounts"])
+
+    # Suppressed recipient blocked in preflight unless override_suppression=True
+    client.post("/api/v1/outreach/suppression", json={"email": "optedout@startup.example.com", "reason": "opt_out"}, headers=reg_hdr)
+    pf_blocked = client.post(
+        "/api/v1/admin/compose/preflight",
+        json={
+            "integration_id": integ.id,
+            "to_emails": ["optedout@startup.example.com"],
+            "subject": "Quick check-in",
+            "body": "Hi team,\n\nChecking in.\n\nBest,\nShikha",
+        },
+        headers=adm_hdr,
+    )
+    assert pf_blocked.status_code == 200 and pf_blocked.json()["can_send"] is False
+    assert any("suppressed" in b.lower() for b in pf_blocked.json()["blockers"])
+
+    # Valid send with Cc, Bcc, Reply-To, In-Reply-To, and tracked resume link succeeds & logs SentEmail
+    fake = MagicMock()
+    fake.send_email.return_value = SendEmailResult(provider_message_id="<custom-001@example.com>", provider_thread_id="thr-custom-1")
+    with patch("app.services.custom_email_service.get_email_provider_client", return_value=fake):
+        send_resp = client.post(
+            "/api/v1/admin/compose/send",
+            json={
+                "integration_id": integ.id,
+                "sender_display_name": "Shikha Bhadoria",
+                "to_emails": ["Kaisin <kaisin@startup.example.com>"],
+                "cc_emails": ["team@startup.example.com"],
+                "bcc_emails": ["archive@startup.example.com"],
+                "in_reply_to_message_id": "<orig@mail.gmail.com>",
+                "references_header": "<orig@mail.gmail.com>",
+                "subject": "Re: Wonderland and backend engineering",
+                "body": "Hi Kaisin,\n\nLooking forward to our 8 PM PST call.\n\nBest regards,\nShikha",
+                "include_resume_link": True,
+                "resume_link_url": "https://resume.example.com/shikha.pdf",
+                "schedule_followups": True,
+                "followup_delay_days": 3,
+                "max_followups": 1,
+            },
+            headers=adm_hdr,
+        )
+    assert send_resp.status_code == 200 and send_resp.json()["sent_count"] == 1
+    call_kwargs = fake.send_email.call_args.kwargs
+    assert call_kwargs["sender_display_name"] == "Shikha Bhadoria"
+    assert call_kwargs["recipient_email"] == "kaisin@startup.example.com"
+    assert call_kwargs["cc_emails"] == ["team@startup.example.com"]
+    assert call_kwargs["bcc_emails"] == ["archive@startup.example.com"]
+    assert call_kwargs["in_reply_to_message_id"] == "<orig@mail.gmail.com>"
+    assert "?v=cm-" in call_kwargs["body"]
+
+    # Sending a second custom email to the exact same recipient increments sequence_step without UniqueConstraint collision
+    with patch("app.services.custom_email_service.get_email_provider_client", return_value=fake):
+        second_resp = client.post(
+            "/api/v1/admin/compose/send",
+            json={
+                "integration_id": integ.id,
+                "to_emails": ["kaisin@startup.example.com"],
+                "subject": "Re: Wonderland and backend engineering",
+                "body": "Hi Kaisin,\n\nI am online whenever ready!\n\nBest,\nShikha",
+            },
+            headers=adm_hdr,
+        )
+    assert second_resp.status_code == 200 and second_resp.json()["sent_count"] == 1
 
 
 

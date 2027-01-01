@@ -48,6 +48,11 @@ class BaseEmailProvider(ABC):
         body: str,
         thread_id: str | None = None,
         in_reply_to_message_id: str | None = None,
+        sender_display_name: str | None = None,
+        cc_emails: list[str] | None = None,
+        bcc_emails: list[str] | None = None,
+        reply_to_email: str | None = None,
+        references_header: str | None = None,
     ) -> SendEmailResult:
         raise NotImplementedError
 
